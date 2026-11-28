@@ -25,6 +25,7 @@
 #include "postgres.h"
 #include "tcop/dest.h"
 #include "access/printtup.h"
+#include "utils/numeric.h"
 
 extern DestReceiver* dophin_printtup_create_DR(CommandDest dest);
 extern void dolphin_set_DR_params(DestReceiver *self, List *target_list);
@@ -45,6 +46,7 @@ struct DR_Dolphin_proc_printtup {
 
 
 #ifdef DOLPHIN
+extern char* output_numeric_out(Numeric num);
 extern void printtupStream(TupleTableSlot* slot, DestReceiver* self);
 extern void printBatch(VectorBatch* batch, DestReceiver* self);
 #endif
