@@ -119,7 +119,7 @@ select * from test_range_subpart partition(m1);
 explain select /*+ indexscan(test_range_subpart test_range_subpart_pkey) */ * from test_range_subpart where a > 0;
                                              QUERY PLAN                                              
 -----------------------------------------------------------------------------------------------------
- Index Scan using test_range_subpart_pkey on test_range_subpart  (cost=0.00..64.78 rows=716 width=8)
+ Index Scan using test_range_subpart_pkey on test_range_subpart  (cost=0.00..56.78 rows=716 width=8)
    Index Cond: (a > 0)
 (2 rows)
 
@@ -173,9 +173,9 @@ select * from test_range_part partition(m1);
 explain select /*+ indexscan(test_range_part test_range_part_pkey) */ * from test_range_part where a > 0;
                                                    QUERY PLAN                                                    
 -----------------------------------------------------------------------------------------------------------------
- Partition Iterator  (cost=0.00..84.78 rows=716 width=8)
+ Partition Iterator  (cost=0.00..60.78 rows=716 width=8)
    Iterations: 4
-   ->  Partitioned Index Scan using test_range_part_pkey on test_range_part  (cost=0.00..84.78 rows=716 width=8)
+   ->  Partitioned Index Scan using test_range_part_pkey on test_range_part  (cost=0.00..60.78 rows=716 width=8)
          Index Cond: (a > 0)
          Selected Partitions:  1..4
 (5 rows)
@@ -231,9 +231,9 @@ select * from test_list_part partition(m1);
 explain select /*+ indexscan(test_list_part test_list_part_pkey) */ * from test_list_part where a > 0;
                                                   QUERY PLAN                                                   
 ---------------------------------------------------------------------------------------------------------------
- Partition Iterator  (cost=0.00..84.78 rows=716 width=8)
+ Partition Iterator  (cost=0.00..60.78 rows=716 width=8)
    Iterations: 3
-   ->  Partitioned Index Scan using test_list_part_pkey on test_list_part  (cost=0.00..84.78 rows=716 width=8)
+   ->  Partitioned Index Scan using test_list_part_pkey on test_list_part  (cost=0.00..60.78 rows=716 width=8)
          Index Cond: (a > 0)
          Selected Partitions:  1..3
 (5 rows)
@@ -309,7 +309,7 @@ select * from test_list_subpart subpartition(m12);
 explain select /*+ indexscan(test_list_subpart test_list_subpart_pkey) */ * from test_list_subpart where a > 0;
                                             QUERY PLAN                                             
 ---------------------------------------------------------------------------------------------------
- Index Scan using test_list_subpart_pkey on test_list_subpart  (cost=0.00..64.78 rows=716 width=8)
+ Index Scan using test_list_subpart_pkey on test_list_subpart  (cost=0.00..56.78 rows=716 width=8)
    Index Cond: (a > 0)
 (2 rows)
 
@@ -380,9 +380,9 @@ select * from test_part_ustore partition(m1);
 explain select /*+ indexscan(test_part_ustore test_part_ustore_pkey) */ * from test_part_ustore where a > 0;
                                                     QUERY PLAN                                                     
 -------------------------------------------------------------------------------------------------------------------
- Partition Iterator  (cost=0.00..84.78 rows=716 width=8)
+ Partition Iterator  (cost=0.00..60.78 rows=716 width=8)
    Iterations: 4
-   ->  Partitioned Index Scan using test_part_ustore_pkey on test_part_ustore  (cost=0.00..84.78 rows=716 width=8)
+   ->  Partitioned Index Scan using test_part_ustore_pkey on test_part_ustore  (cost=0.00..60.78 rows=716 width=8)
          Index Cond: (a > 0)
          Selected Partitions:  1..4
 (5 rows)
@@ -451,9 +451,9 @@ select * from test_part_segment partition(m1);
 explain select /*+ indexscan(test_part_segment test_part_segment_pkey) */ * from test_part_segment where a > 0;
                                                      QUERY PLAN                                                      
 ---------------------------------------------------------------------------------------------------------------------
- Partition Iterator  (cost=0.00..84.78 rows=716 width=8)
+ Partition Iterator  (cost=0.00..60.78 rows=716 width=8)
    Iterations: 4
-   ->  Partitioned Index Scan using test_part_segment_pkey on test_part_segment  (cost=0.00..84.78 rows=716 width=8)
+   ->  Partitioned Index Scan using test_part_segment_pkey on test_part_segment  (cost=0.00..60.78 rows=716 width=8)
          Index Cond: (a > 0)
          Selected Partitions:  1..4
 (5 rows)

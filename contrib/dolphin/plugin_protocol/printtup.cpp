@@ -464,7 +464,7 @@ static void send_textproto(TupleTableSlot *slot, DR_printtup *myState, int natts
         Datum attr = slot->tts_values[i];
         char *outputstr = NULL;
 
-        if (slot->tts_isnull[i] || slot->tts_tupleDescriptor->attrs[i].attisdropped) {
+        if (slot->tts_isnull[i] || thisState->attisdropped) {
             dq_append_string_lenenc(buf, NULL);
             continue;
         }
@@ -569,6 +569,7 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
 
     myState->attrinfo = typeinfo;
     myState->nattrs = numAttrs;
+    myState->has_binary_format = false;
     if (numAttrs <= 0) {
         return;
     }
@@ -599,6 +600,11 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
             typeinfo->attrs[i].atttypid = UNKNOWNOID;
         }
 
+        thisState->attisdropped = typeinfo->attrs[i].attisdropped;
+        thisState->is_anyarray = (typeinfo->attrs[i].atttypid == ANYARRAYOID);
+        if (format != 0) {
+            myState->has_binary_format = true;
+        }
         thisState->format = format;
         if (format == 0) {
             getTypeOutputInfo(typeinfo->attrs[i].atttypid, &thisState->typoutput, &thisState->typisvarlena);
@@ -723,6 +729,7 @@ static void spi_proc_printtup_prepare_info(DR_Dolphin_proc_printtup *myState, Tu
 
     myState->attrinfo = typeinfo;
     myState->nattrs = numAttrs;
+    myState->has_binary_format = false;
     if (numAttrs <= 0) {
         return;
     }
@@ -742,6 +749,11 @@ static void spi_proc_printtup_prepare_info(DR_Dolphin_proc_printtup *myState, Tu
             typeinfo->attrs[i].atttypid = UNKNOWNOID;
         }
 
+        thisState->attisdropped = typeinfo->attrs[i].attisdropped;
+        thisState->is_anyarray = (typeinfo->attrs[i].atttypid == ANYARRAYOID);
+        if (format != 0) {
+            myState->has_binary_format = true;
+        }
         thisState->format = format;
         if (format == 0) {
             getTypeOutputInfo(typeinfo->attrs[i].atttypid, &thisState->typoutput, &thisState->typisvarlena);
@@ -764,7 +776,6 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
     int natts = typeinfo->natts;
     int i;
     bool needFree = false;
-    bool binary = false;
     /* just as we define in backend/commands/analyze.cpp */
 #define WIDTH_THRESHOLD 1024
 
@@ -779,22 +790,10 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
      * if the client has asked for any attribute to be sent in a binary format,
      * then we must decode the datarow and send every attribute in the format
      * that the client has asked for. Otherwise its ok to just forward the
-     * datarow as it is
+     * datarow as it is.
      */
-    for (i = 0; i < natts; ++i) {
-        PrinttupAttrInfo *thisState = myState->myinfo + i;
-        if (thisState->format != 0) {
-            binary = true;
-            break;
-        }
-    }
-
-    /*
-     * If we are having DataRow-based tuple we do not have to encode attribute
-     * values, just send over the DataRow message as we received it from the
-     * Datanode
-     */
-    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) && !binary) {
+    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) &&
+        !myState->has_binary_format) {
         pq_beginmessage_reuse(buf, 'D');
         appendBinaryStringInfo(buf, slot->tts_dataRow, slot->tts_dataLen);
         pq_endmessage_reuse(buf);
@@ -825,12 +824,12 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
          * skip null value attribute,
          * we need to skip the droped columns for analyze global stats.
          */
-        if (slot->tts_isnull[i] || typeinfo->attrs[i].attisdropped) {
+        if (slot->tts_isnull[i] || thisState->attisdropped) {
             pq_sendint32(buf, (uint32)-1);
             continue;
         }
 
-        if (typeinfo->attrs[i].atttypid == ANYARRAYOID && slot->tts_dataRow != NULL) {
+        if (thisState->is_anyarray && slot->tts_dataRow != NULL) {
             /*
              * For ANYARRAY type, the not null DataRow-based tuple indicates the value in
              * attr had been converted to CSTRING type previously by using anyarray_out.
@@ -1038,7 +1037,6 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
     int natts = typeinfo->natts;
     int i;
     bool need_free = false;
-    bool binary = false;
     /* just as we define in backend/commands/analyze.cpp */
 #define WIDTH_THRESHOLD 1024
 
@@ -1053,22 +1051,10 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
      * if the client has asked for any attribute to be sent in a binary format,
      * then we must decode the datarow and send every attribute in the format
      * that the client has asked for. Otherwise its ok to just forward the
-     * datarow as it is
+     * datarow as it is.
      */
-    for (i = 0; i < natts; ++i) {
-        PrinttupAttrInfo *thisState = myState->myinfo + i;
-        if (thisState->format != 0) {
-            binary = true;
-            break;
-        }
-    }
-
-    /*
-     * If we are having DataRow-based tuple we do not have to encode attribute
-     * values, just send over the DataRow message as we received it from the
-     * Datanode
-     */
-    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) && !binary) {
+    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) &&
+        !myState->has_binary_format) {
         pq_beginmessage_reuse(buf, 'D');
         appendBinaryStringInfo(buf, slot->tts_dataRow, slot->tts_dataLen);
         AddCheckInfo(buf);
@@ -1099,12 +1085,12 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
          * skip null value attribute,
          * we need to skip the droped columns for analyze global stats.
          */
-        if (slot->tts_isnull[i] || typeinfo->attrs[i].attisdropped) {
+        if (slot->tts_isnull[i] || thisState->attisdropped) {
             pq_sendint32(buf, (uint32)-1);
             continue;
         }
 
-        if (typeinfo->attrs[i].atttypid == ANYARRAYOID && slot->tts_dataRow != NULL) {
+        if (thisState->is_anyarray && slot->tts_dataRow != NULL) {
             /*
              * For ANYARRAY type, the not null DataRow-based tuple indicates the value in
              * attr had been converted to CSTRING type previously by using anyarray_out.

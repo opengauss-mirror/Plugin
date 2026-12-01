@@ -41,6 +41,7 @@ struct DR_Dolphin_proc_printtup {
     TupleDesc attrinfo; /* The attr info we are set up for */
     int nattrs;
     PrinttupAttrInfo* myinfo; /* Cached info about each attr */
+    bool has_binary_format;
 };
 
 

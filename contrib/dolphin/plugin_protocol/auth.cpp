@@ -26,6 +26,8 @@
 #include "gs_policy/policy_common.h"
 #include "auditfuncs.h"
 #include "miscadmin.h"
+#include "storage/ipc.h"
+#include "threadpool/threadpool.h"
 #include "cipher.h"
 
 #include "catalog/pg_authid.h"
@@ -131,8 +133,8 @@ static const char tls_cipher_blocked[] = { "!aNULL:"
                                            "!DH-RSA-DES-CBC3-SHA:"
                                            "!DH-DSS-DES-CBC3-SHA" };
 
-static void dophin_hba_authentication(Port *prot);
-static bool exec_mysql_password_auth(Port *port);
+static void dophin_hba_authentication(Port *port);
+static int exec_mysql_password_auth(Port *port);
 
 int dolphin_conn_handshake(Port* port)
 {
@@ -266,6 +268,7 @@ void dolphin_finish_authentication()
 
 void dophin_hba_authentication(Port *port)
 {
+    const int elevel = IS_THREAD_POOL_WORKER ? ERROR : FATAL;
     int status = STATUS_ERROR;
     /* Database Security: Support password complexity */
     char details[PGAUDIT_MAXLENGTH] = {0};
@@ -298,7 +301,7 @@ void dophin_hba_authentication(Port *port)
             (void)pg_getnameinfo_all(
                 &port->raddr.addr, port->raddr.salen, hostinfo, sizeof(hostinfo), NULL, 0, NI_NUMERICHOST);
 #ifdef USE_SSL
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("pg_hba.conf rejects connection for host \"%s\", user \"%s\", database \"%s\", %s",
                             hostinfo,
@@ -306,7 +309,7 @@ void dophin_hba_authentication(Port *port)
                             port->database_name,
                             port->ssl ? _("SSL on") : _("SSL off"))));
 #else
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("pg_hba.conf rejects connection for host \"%s\", user \"%s\", database \"%s\"",
                             hostinfo,
@@ -345,7 +348,7 @@ void dophin_hba_authentication(Port *port)
             : 0)
 
 #ifdef USE_SSL
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("no pg_hba.conf entry for host \"%s\", user \"%s\", database \"%s\", %s",
                         hostinfo,
@@ -354,7 +357,7 @@ void dophin_hba_authentication(Port *port)
                         port->ssl ? _("SSL on") : _("SSL off")),
                     HOSTNAME_LOOKUP_DETAIL(port)));
 #else
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("no pg_hba.conf entry for host \"%s\", user \"%s\", database \"%s\"",
                         hostinfo,
@@ -368,7 +371,12 @@ void dophin_hba_authentication(Port *port)
         case uaMD5:
         case uaSHA256:
         case uaSM3: {
-            if (!exec_mysql_password_auth(port)) {
+            status = exec_mysql_password_auth(port);
+            if (status == STATUS_EOF) {
+                /* The peer disconnected or the authentication timer shut down the read side. */
+                proc_exit(0);
+            }
+            if (status != STATUS_OK) {
                 ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("failed in auth check, role:%s", port->user_name))); 
             }
             break;
@@ -390,7 +398,7 @@ void dophin_hba_authentication(Port *port)
                     NULL, 0,
                     NI_NUMERICHOST);
 
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("pg_hba.conf entry specifies unsupported dolphin authentication for host \"%s\", user \"%s\", database \"%s\"",
                     hostinfo, port->user_name, port->database_name),
@@ -638,7 +646,7 @@ static void cleanup_caching_sha2_auth(CachingSha2AuthBuffers *buffers)
     pfree(buffers);
 }
 
-static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_password, Port *port,
+static int full_authenticate_mysql_caching_sha2_impl(const char* stored_password, Port *port,
     CachingSha2AuthBuffers *buffers)
 {
     char        *fast_passwd = buffers->fast_passwd = (char*)palloc0(SHA2_HASH_SIZE * 2 + 1);
@@ -651,7 +659,7 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
     errno_t rc;
 
     if (!deserialize(stored_password, salt, store_digest, &iterations)) {
-        return FALSE;
+        return STATUS_ERROR;
     }
     dq_append_int1(buf, '\1');
     dq_append_int1(buf, perform_full_authentication);
@@ -659,7 +667,7 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
     pq_flush();
 
     if (dq_getmessage(buf, 0) != STATUS_OK) {
-        return FALSE;
+        return STATUS_EOF;
     }   
 
     /* Only secure transports carry a cleartext full-authentication response. */
@@ -673,18 +681,18 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
     } else {
         struct rsa_st *key = get_caching_sha2_server_key();
         if (key == NULL) {
-            return FALSE;
+            return STATUS_ERROR;
         }
 
         /* A client with a cached public key sends ciphertext immediately. */
         if (buf->len == 1 && (uint8)buf->data[0] == 0x02) {
             BIO *bio = BIO_new(BIO_s_mem());
             if (bio == NULL) {
-                return FALSE;
+                return STATUS_ERROR;
             }
             if (PEM_write_bio_RSA_PUBKEY(bio, key) != 1) {
                 BIO_free(bio);
-                return FALSE;
+                return STATUS_ERROR;
             }
 
             char *pem_data = NULL;
@@ -698,13 +706,13 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
             BIO_free(bio);
 
             if (dq_getmessage(buf, 0) != STATUS_OK) {
-                return FALSE;
+                return STATUS_EOF;
             }
         }
 
         int key_size = RSA_size(key);
         if (buf->len != key_size) {
-            return FALSE;
+            return STATUS_ERROR;
         }
         unsigned char *encrypted = (unsigned char*)dq_get_string_len(buf, buf->len);
         buffers->decrypted_size = (Size)key_size;
@@ -712,7 +720,7 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
         int dec_len = RSA_private_decrypt(buf->len, encrypted, decrypted, key, RSA_PKCS1_OAEP_PADDING);
         if (dec_len <= 0) {
             pfree(encrypted);
-            return FALSE;
+            return STATUS_ERROR;
         }
 
         /* Undo the driver's XOR with the 20-byte challenge before verifying. */
@@ -724,7 +732,7 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
         }
         pfree(encrypted);
         if (decoded[dec_len - 1] != '\0' || strlen(decoded) != (Size)dec_len - 1) {
-            return FALSE;
+            return STATUS_ERROR;
         }
         cleartext = decoded;
     }
@@ -743,19 +751,19 @@ static bool full_authenticate_mysql_caching_sha2_impl(const char* stored_passwor
         UserCachedLinesHash* result = UserCachedLinesHashTableAccess(HASH_ENTER, port->user_name, fast_passwd);
         if (strcmp(result->fastpasswd, fast_passwd)) {
             UserCachedLinesHashLock.unLock();
-            return FALSE;
+            return STATUS_ERROR;
         }
         UserCachedLinesHashLock.unLock();
-        return TRUE;
+        return STATUS_OK;
     } else {
-        return FALSE;
+        return STATUS_ERROR;
     }
 }
 
-static bool full_authenticate_mysql_caching_sha2(const char* stored_password, Port *port)
+static int full_authenticate_mysql_caching_sha2(const char* stored_password, Port *port)
 {
     CachingSha2AuthBuffers *buffers = (CachingSha2AuthBuffers*)palloc0(sizeof(CachingSha2AuthBuffers));
-    bool result = false;
+    int result = STATUS_ERROR;
     PG_TRY();
     {
         result = full_authenticate_mysql_caching_sha2_impl(stored_password, port, buffers);
@@ -770,9 +778,9 @@ static bool full_authenticate_mysql_caching_sha2(const char* stored_password, Po
     return result;
 }
 
-bool exec_mysql_password_auth(Port *port)
+int exec_mysql_password_auth(Port *port)
 {
-    bool ret = false;
+    int status = STATUS_ERROR;
     errno_t rc;
     char *stored_password;
     char scramble_password[AUTH_PLUGIN_DATA_LEN + SHA_DIGEST_LENGTH + 1];
@@ -785,12 +793,11 @@ bool exec_mysql_password_auth(Port *port)
     /* Get role info from pg_authid */
     HeapTuple roleTup = SearchSysCache1(AUTHNAME, PointerGetDatum(port->user_name));
     if (!HeapTupleIsValid(roleTup)) {
-        return false;
+        return STATUS_ERROR;
     }
     bool isNull;
     Datum datum = SysCacheGetAttr(AUTHNAME, roleTup, Anum_pg_authid_rolpasswordext, &(isNull));
     if (isNull) {
-        ret = false; /*user has no password */
         ereport(WARNING, (errmsg("user '%s' has not set native password or caching sha2 password, please execute "
             "'select set_native_password('%s', 'new_password', 'old_password');' first. || "
             "'select set_caching_sha2_password('%s', 'new_password', 'old_password');' first.",
@@ -806,7 +813,6 @@ bool exec_mysql_password_auth(Port *port)
             if (!fast_authenticate_mysql_caching_sha2(cachedpassword,
                                                       temp_Conn_Mysql_Info->conn_scramble,
                                                       temp_Conn_Mysql_Info->conn_sha256_token)) {
-                ret = false;
                 ereport(WARNING, (errmsg("fast authenticate failed!")));
                 goto release;
             }
@@ -816,15 +822,13 @@ bool exec_mysql_password_auth(Port *port)
             dq_putmessage(fast_OK->data, fast_OK->len);
             pq_flush();
             DestroyStringInfo(fast_OK);
+            status = STATUS_OK;
         } else {
-            //full authentication
-            if (!full_authenticate_mysql_caching_sha2(stored_password, port)) {
-                ret = false;
+            status = full_authenticate_mysql_caching_sha2(stored_password, port);
+            if (status == STATUS_ERROR) {
                 ereport(WARNING, (errmsg("full authenticate failed!")));
-                goto release;
             }
         }
-        ret = true;
     } else {
         if ((Dophin_Flags & CLIENT_PLUGIN_AUTH) && (temp_Conn_Mysql_Info->client_capabilities & CLIENT_PLUGIN_AUTH)) {
             StringInfo buf = makeStringInfo();
@@ -834,7 +838,9 @@ bool exec_mysql_password_auth(Port *port)
             pq_flush();
             // read user login request packet
             if (dq_getmessage(buf, 0) != STATUS_OK) {
-                return EOF;
+                DestroyStringInfo(buf);
+                status = STATUS_EOF;
+                goto release;
             }
             auth_response = read_switch_response(buf);
             rc = memcpy_s(temp_Conn_Mysql_Info->conn_native_token, CLIENT_PASSWORD_NATIVE_TOKEN_LEN + 1,
@@ -876,14 +882,14 @@ bool exec_mysql_password_auth(Port *port)
         stage2_hash = TextDatumGetCString(DirectFunctionCall1(sha1,
                                                               CStringGetByteaDatum(stage1_hash, SHA_DIGEST_LENGTH)));
         if (!strcmp(stored_password, stage2_hash)) {
-            ret = true;
+            status = STATUS_OK;
         } else {
             ereport(WARNING, (errmsg("failed in compare password")));
         }
     }
     release:
         ReleaseSysCache(roleTup);
-        return ret;
+        return status;
 }
 
 /*
