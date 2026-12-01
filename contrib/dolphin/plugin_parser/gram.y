@@ -21391,6 +21391,13 @@ index_functional_expr_key:	col_name_keyword_nonambiguous '(' Iconst ')'
 						pk->length = $3;
 						$$ = (Node*)pk;
 					}
+				| DATE_P '(' Iconst ')'
+					{
+						PrefixKey* pk = makeNode(PrefixKey);
+						pk->arg = (Expr*)makeColumnRef(pstrdup("date"), NIL, @1, yyscanner);
+						pk->length = $3;
+						$$ = (Node*)pk;
+					}
 				| dolphin_func_name '(' func_arg_list opt_sort_clause ')'
 					{
 						List* elist = (List*)$3;
@@ -41479,7 +41486,8 @@ AexprConst:
 				}
 			;
 
-AexprConst_without_Sconst: Iconst
+/* Prefer the closing parenthesis of an index prefix such as date(10). */
+AexprConst_without_Sconst: Iconst %prec IDENT
 				{
 					$$ = makeIntConst($1, @1);
 				}
