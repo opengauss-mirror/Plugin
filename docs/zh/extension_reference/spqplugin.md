@@ -68,16 +68,16 @@ spqplugin.enable_spq = on
 
 多机并行功能目前支持部分DQL、DDL、DML，详情参考：
 
-[SELECT](spqplugin-SELECT.md)
+[SELECT](spqplugin_select.md)
 
-[CREATE INDEX](spqplugin-CREATE-INDEX.md)
+[CREATE INDEX](spqplugin_create_index.md)
 
-[INSERT](spqplugin-INSERT.md)
+[INSERT](spqplugin_insert.md)
 
-[DELETE](spqplugin-DELETE.md)
+[DELETE](spqplugin_delete.md)
 
-[UPDATE](spqplugin-UPDATE.md)
+[UPDATE](spqplugin_update.md)
 
 ## SQL参考
 
-- **[SQL](spqplugin-SQL.md)**  
+- **[SQL](spqplugin_sql.md)**  

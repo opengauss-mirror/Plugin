@@ -504,16 +504,16 @@ dayname
 
 其他影响的功能：
 
-1. [?](dolphin-PREPARE.md#zh-cn_topic_0283137542_zh-cn_topic_0237122167_zh-cn_topic_0059778902_sdd2da7fe44624eb99ee77013ff96c6bd)
-2. [CREATE INDEX](dolphin-CREATE-INDEX.md#zh-cn_topic_0283136578_zh-cn_topic_0237122106_zh-cn_topic_0059777455_s31780559299b4f62bec935a2c4679b84)
+1. [?](dolphin_prepare.md#zh-cn_topic_0283137542_zh-cn_topic_0237122167_zh-cn_topic_0059778902_sdd2da7fe44624eb99ee77013ff96c6bd)
+2. [CREATE INDEX](dolphin_create_index.md#zh-cn_topic_0283136578_zh-cn_topic_0237122106_zh-cn_topic_0059777455_s31780559299b4f62bec935a2c4679b84)
 3. [TINYBLOB, BLOB, MEDIUMBLOB, LONGBLOB的输入功能](dolphin_binary_types.md#zh-cn_topic_0283136911_zh-cn_topic_0237121951_zh-cn_topic_0059778141_t910f42f45b374d94afe2798c42fc5ef6)
 4. [影响日期类型时间类型（Date、Time、Timestamp、DateTime等）显式转换或者Function转换时输入值为非法值时的输出值](dolphin_date_time_types.md)
 5. 默认排序功能：控制ORDER BY排序中NULL是否为最小值。当参数为ON且dolphin.nulls_minimal_policy为ON时，表示NULL为最小值，反之表示保持内核原有能力：NULL为最大值。
 6. [数据类型转换](dolphin_type_conversion.md)
-7. [CREAET DATABASE](dolphin-CREATE-DATABASE.md)
-8. [ALTER DATABASE](dolphin-ALTER-DATABASE.md)
-9. [DROP DATABASE](dolphin-DROP-DATABASE.md)
-10. [SELECT](dolphin-SELECT.md)
+7. [CREAET DATABASE](dolphin_create_database.md)
+8. [ALTER DATABASE](dolphin_alter_database.md)
+9. [DROP DATABASE](dolphin_drop_database.md)
+10. [SELECT](dolphin_select.md)
 11. IS [NOT] UNKNOWN子句：该子句含义为判断是否为空，参数控制是否转换为bool类型之后再判断。ON表示不转换，OFF表示转换。
 12. [布尔类型](dolphin_boolean_types.md)
 

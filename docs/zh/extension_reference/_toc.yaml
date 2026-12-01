@@ -92,159 +92,159 @@ sections:
       - label: SQL语法
         sections:
           - label: ALTER DATABASE
-            href: ./dolphin-ALTER-DATABASE.md
+            href: ./dolphin_alter_database.md
           - label: ALTER FUNCTION
-            href: ./dolphin-ALTER-FUNCTION.md
+            href: ./dolphin_alter_function.md
           - label: ALTER PROCEDURE
-            href: ./dolphin-ALTER-PROCEDURE.md
+            href: ./dolphin_alter_procedure.md
           - label: ALTER SERVER
-            href: ./dolphin-ALTER-SERVER.md
+            href: ./dolphin_alter_server.md
           - label: ALTER TABLE
-            href: ./dolphin-ALTER-TABLE.md                        
+            href: ./dolphin_alter_table.md                        
           - label: ALTER TABLE PARTITION
-            href: ./dolphin-ALTER-TABLE-PARTITION.md
+            href: ./dolphin_alter_table_partition.md
           - label: ALTER TABLESPACE
-            href: ./dolphin-ALTER-TABLESPACE.md
+            href: ./dolphin_alter_tablespace.md
           - label: ALTER VIEW
-            href: ./dolphin-ALTER-VIEW.md
+            href: ./dolphin_alter_view.md
           - label: ANALYZE
-            href: ./dolphin-ANALYZE.md
+            href: ./dolphin_analyze.md
           - label: AST
-            href: ./dolphin-AST.md
+            href: ./dolphin_ast.md
           - label: CALL
-            href: ./dolphin-CALL.md
+            href: ./dolphin_call.md
           - label: CHECKSUM TABLE
-            href: ./dolphin-CHECKSUM-TABLE.md
+            href: ./dolphin_checksum_table.md
           - label: CREATE DATABASE
-            href: ./dolphin-CREATE-DATABASE.md
+            href: ./dolphin_create_database.md
           - label: CREATE FUNCTION
-            href: ./dolphin-CREATE-FUNCTION.md
+            href: ./dolphin_create_function.md
           - label: CREATE INDEX
-            href: ./dolphin-CREATE-INDEX.md
+            href: ./dolphin_create_index.md
           - label: CREATE PROCEDURE
-            href: ./dolphin-CREATE-PROCEDURE.md
+            href: ./dolphin_create_procedure.md
           - label: CREATE SERVER
-            href: ./dolphin-CREATE-SERVER.md
+            href: ./dolphin_create_server.md
           - label: CREATE TABLE
-            href: ./dolphin-CREATE-TABLE.md                        
+            href: ./dolphin_create_table.md                        
           - label: CREATE TABLE AS
-            href: ./dolphin-CREATE-TABLE-AS.md
+            href: ./dolphin_create_table_as.md
           - label: CREATE TABLE PARTITION
-            href: ./dolphin-CREATE-TABLE-PARTITION.md
+            href: ./dolphin_create_table_partition.md
           - label: CREATE TABLESPACE
-            href: ./dolphin-CREATE-TABLESPACE.md
+            href: ./dolphin_create_tablespace.md
           - label: CREATE TRIGGER
-            href: ./dolphin-CREATE-TRIGGER.md
+            href: ./dolphin_create_trigger.md
           - label: CREATE VIEW
-            href: ./dolphin-CREATE-VIEW.md
+            href: ./dolphin_create_view.md
           - label: DESCRIBE TABLE
-            href: ./dolphin-DESCRIBE-TABLE.md
+            href: ./dolphin_describe_table.md
           - label: DO
-            href: ./dolphin-DO.md
+            href: ./dolphin_do.md
           - label: DROP DATABASE
-            href: ./dolphin-DROP-DATABASE.md
+            href: ./dolphin_drop_database.md
           - label: DROP INDEX
-            href: ./dolphin-DROP-INDEX.md
+            href: ./dolphin_drop_index.md
           - label: DROP TABLES
-            href: ./dolphin-DROP-TABLES.md
+            href: ./dolphin_drop_tables.md
           - label: DROP TABLESPACE
-            href: ./dolphin-DROP-TABLESPACE.md
+            href: ./dolphin_drop_tablespace.md
           - label: EXECUTE
-            href: ./dolphin-EXECUTE.md
+            href: ./dolphin_execute.md
           - label: EXPLAIN
-            href: ./dolphin-EXPLAIN.md
+            href: ./dolphin_explain.md
           - label: FLUSH BINARY LOGS
-            href: ./dolphin-FLUSH-BINARY-LOGS.md
+            href: ./dolphin_flush_binary_logs.md
           - label: GRANT
-            href: ./dolphin-GRANT.md                        
+            href: ./dolphin_grant.md                        
           - label: GRANT/REVOKE PROXY
-            href: ./dolphin-GRANT-REVOKE-PROXY.md
+            href: ./dolphin_grant_revoke_proxy.md
           - label: INSERT
-            href: ./dolphin-INSERT.md
+            href: ./dolphin_insert.md
           - label: KILL
-            href: ./dolphin-KILL.md
+            href: ./dolphin_kill.md
           - label: LOAD DATA
-            href: ./dolphin-LOAD-DATA.md
+            href: ./dolphin_load_data.md
           - label: OPTIMIZE TABLE
-            href: ./dolphin-OPTIMIZE-TABLE.md
+            href: ./dolphin_optimize_table.md
           - label: PREPARE
-            href: ./dolphin-PREPARE.md
+            href: ./dolphin_prepare.md
           - label: RENAME TABLE
-            href: ./dolphin-RENAME-TABLE.md
+            href: ./dolphin_rename_table.md
           - label: RENAME USER
-            href: ./dolphin-RENAME-USER.md
+            href: ./dolphin_rename_user.md
           - label: REVOKE
-            href: ./dolphin-REVOKE.md
+            href: ./dolphin_revoke.md
           - label: SELECT
-            href: ./dolphin-SELECT.md
+            href: ./dolphin_select.md
           - label: SET CHARSET
-            href: ./dolphin-SET-CHARSET.md
+            href: ./dolphin_set_charset.md
           - label: SET PASSWORD
-            href: ./dolphin-SET-PASSWORD.md
+            href: ./dolphin_set_password.md
           - label: SHOW CHARACTER SET/SHOW CHARSET
-            href: ./dolphin-SHOW-CHARACTER-SET.md
+            href: ./dolphin_show_character_set.md
           - label: SHOW COLLATION
-            href: ./dolphin-SHOW-COLLATION.md
+            href: ./dolphin_show_collation.md
           - label: SHOW COLUMNS
-            href: ./dolphin-SHOW_COLUMNS.md                        
+            href: ./dolphin_show_columns.md                        
           - label: SHOW CREATE DATABASE
-            href: ./dolphin-SHOW-CREATE-DATABASE.md
+            href: ./dolphin_show_create_database.md
           - label: SHOW CREATE FUNCTION
-            href: ./dolphin-SHOW-CREATE-FUNCTION.md
+            href: ./dolphin_show_create_function.md
           - label: SHOW CREATE PROCEDURE
-            href: ./dolphin-SHOW-CREATE-PROCEDURE.md
+            href: ./dolphin_show_create_procedure.md
           - label: SHOW CREATE TABLE
-            href: ./dolphin-SHOW-CREATE-TABLE.md
+            href: ./dolphin_show_create_table.md
           - label: SHOW CREATE TRIGGER
-            href: ./dolphin-SHOW-CREATE-TRIGGER.md
+            href: ./dolphin_show_create_trigger.md
           - label: SHOW CREATE VIEW
-            href: ./dolphin-SHOW-CREATE-VIEW.md
+            href: ./dolphin_show_create_view.md
           - label: SHOW DATABASES
-            href: ./dolphin-SHOW-DATABASES.md
+            href: ./dolphin_show_databases.md
           - label: SHOW FUNCTION STATUS
-            href: ./dolphin-SHOW-FUNCTION-STATUS.md
+            href: ./dolphin_show_function_status.md
           - label: SHOW GRANTS
-            href: ./dolphin-SHOW-GRANTS.md
+            href: ./dolphin_show_grants.md
           - label: SHOW INDEX
-            href: ./dolphin-SHOW-INDEX.md
+            href: ./dolphin_show_index.md
           - label: SHOW MASTER STATUS
-            href: ./dolphin-SHOW-MASTER-STATUS.md
+            href: ./dolphin_show_master_status.md
           - label: SHOW PLUGINS
-            href: ./dolphin-SHOW_PLUGINS.md
+            href: ./dolphin_show_plugins.md
           - label: SHOW PRIVILEGES
-            href: ./dolphin-SHOW_PRIVILEGES.md                        
+            href: ./dolphin_show_privileges.md                        
           - label: SHOW PROCEDURE STATUS
-            href: ./dolphin-SHOW-PROCEDURE-STATUS.md
+            href: ./dolphin_show_procedure_status.md
           - label: SHOW PROCESSLIST
-            href: ./dolphin-SHOW-PROCESSLIST.md
+            href: ./dolphin_show_processlist.md
           - label: SHOW SLAVE HOSTS
-            href: ./dolphin-SHOW-SLAVE-HOSTS.md
+            href: ./dolphin_show_slave_hosts.md
           - label: SHOW STATUS
-            href: ./dolphin-SHOW-STATUS.md
+            href: ./dolphin_show_status.md
           - label: SHOW TABLES
-            href: ./dolphin-SHOW_TABLES.md   
+            href: ./dolphin_show_tables.md   
           - label: SHOW TABLE STATUS
-            href: ./dolphin-SHOW-TABLE-STATUS.md
+            href: ./dolphin_show_table_status.md
           - label: SHOW TRIGGERS
-            href: ./dolphin-SHOW-TRIGGERS.md
+            href: ./dolphin_show_triggers.md
           - label: SHOW VARIABLES
-            href: ./dolphin-SHOW-VARIABLES.md
+            href: ./dolphin_show_variables.md
           - label: SHOW WARNINGS/ERRORS
-            href: ./dolphin-SHOW-WARNINGS.md                                                                                             
+            href: ./dolphin_show_warnings.md                                                                                             
           - label: SHOW STORAGE ENGINES
-            href: ./dolphin-SHOW-ENGINES.md                        
+            href: ./dolphin_show_engines.md                        
           - label: SHOW SLAVE STATUS
-            href: ./dolphin-SHOW-SLAVE-STATUS.md
+            href: ./dolphin_show_slave_status.md
           - label: SHOW OPEN TABLES
-            href: ./dolphin-SHOW-OPEN-TABLES.md                        
+            href: ./dolphin_show_open_tables.md                        
           - label: UPDATE
-            href: ./dolphin-UPDATE.md
+            href: ./dolphin_update.md
           - label: USE DB_NAME
-            href: ./dolphin-USE-DB_NAME.md
+            href: ./dolphin_use_db_name.md
           - label: SELECT HINT
-            href: ./dolphin-SELECT-HINT.md                        
+            href: ./dolphin_select_hint.md                        
           - label: JOIN
-            href: ./dolphin-JOIN.md
+            href: ./dolphin_join.md
       - label: 别名
         href: ./dolphin_single_quotation_aliasing.md
       - label: "@variable变量"
@@ -252,29 +252,29 @@ sections:
       - label: 系统视图
         sections:
           - label: PG TYPE NONSTRICT BASIC VALUE
-            href: ./dolphin-PG_TYPE_NONSTRICT_BASIC_VALUE.md
+            href: ./dolphin_pg_type_nonstrict_basic_value.md
           - label: INDEX STATISTIC
-            href: ./dolphin-INDEX_STATISTIC.md               
+            href: ./dolphin_index_statistic.md               
           - label: PERFORMANCE_SCHEMA.EVENTS_STATEMENTS_CURRENT
-            href: ./dolphin-PERFORMANCE_SCHEMA.EVENTS_STATEMENTS_CURRENT.md
+            href: ./dolphin_performance_schema_events_statements_current.md
           - label: PERFORMANCE_SCHEMA.EVENTS_STATEMENTS_HISTORY
-            href: ./dolphin-PERFORMANCE_SCHEMA.EVENTS_STATEMENTS_HISTORY.md
+            href: ./dolphin_performance_schema_events_statements_history.md
           - label: PERFORMANCE_SCHEMA.STATEMENT_HISTORY
-            href: ./dolphin-PERFORMANCE_SCHEMA.STATEMENT_HISTORY.md
+            href: ./dolphin_performance_schema_statement_history.md
           - label: PERFORMANCE_SCHEMA.EVENTS_STATEMENTS_SUMMARY_BY_DIGEST
-            href: ./dolphin-PERFORMANCE_SCHEMA.EVENTS_STATEMENTS_SUMMARY_BY_DIGEST.md
+            href: ./dolphin_performance_schema_events_statements_summary_by_digest.md
           - label: PERFORMANCE_SCHEMA.EVENTS_WAITS_CURRENT
-            href: ./dolphin-PERFORMANCE_SCHEMA.EVENTS_WAITS_CURRENT.md
+            href: ./dolphin_performance_schema_events_waits_current.md
           - label: PERFORMANCE_SCHEMA.EVENTS_WAITS_SUMMARY_GLOBAL_BY_EVENT_NAME
-            href: ./dolphin-PERFORMANCE_SCHEMA.EVENTS_WAITS_SUMMARY_GLOBAL_BY_EVENT_NAME.md
+            href: ./dolphin_performance_schema_events_waits_summary_global_by_event_name.md
           - label: PERFORMANCE_SCHEMA.FILE_SUMMARY_BY_INSTANCE
-            href: ./dolphin-PERFORMANCE_SCHEMA.FILE_SUMMARY_BY_INSTANCE.md
+            href: ./dolphin_performance_schema_file_summary_by_instance.md
           - label: PERFORMANCE_SCHEMA.TABLE_IO_WAITS_SUMMARY_BY_INDEX_USAGE
-            href: ./dolphin-PERFORMANCE_SCHEMA.TABLE_IO_WAITS_SUMMARY_BY_INDEX_USAGE.md
+            href: ./dolphin_performance_schema_table_io_waits_summary_by_index_usage.md
           - label: PERFORMANCE_SCHEMA.TABLE_IO_WAITS_SUMMARY_BY_TABLE
-            href: ./dolphin-PERFORMANCE_SCHEMA.TABLE_IO_WAITS_SUMMARY_BY_TABLE.md  
+            href: ./dolphin_performance_schema_table_io_waits_summary_by_table.md  
           - label: PERFORMANCE_SCHEMA.THREADS
-            href: ./dolphin-PERFORMANCE_SCHEMA.THREADS.md             
+            href: ./dolphin_performance_schema_threads.md             
       - label: GUC参数说明
         href: ./dolphin_guc_parameters.md
       - label: 重设参数
@@ -292,19 +292,19 @@ sections:
       - label: GUC参数说明
         href: ./spqplugin_guc_parameters.md
       - label: CREATE INDEX
-        href: ./spqplugin-CREATE-INDEX.md
+        href: ./spqplugin_create_index.md
       - label: DELETE
-        href: ./spqplugin-DELETE.md
+        href: ./spqplugin_delete.md
       - label: DML
-        href: ./spqplugin-DML.md
+        href: ./spqplugin_dml.md
       - label: INSERT
-        href: ./spqplugin-INSERT.md
+        href: ./spqplugin_insert.md
       - label: SELECT
-        href: ./spqplugin-SELECT.md 
+        href: ./spqplugin_select.md 
       - label: SQL
-        href: ./spqplugin-SQL.md
+        href: ./spqplugin_sql.md
       - label: UPDATE
-        href: ./spqplugin-UPDATE.md                     
+        href: ./spqplugin_update.md                     
   - label: spqplugin_v2 Extension
     sections:
       - label: spqplugin_v2概述与安装

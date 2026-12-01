@@ -338,7 +338,7 @@ The following functions are affected:
 
 Other affected parameters:
 
-1. [?](dolphin-prepare.md#en-us_topic_0283137542_en-us_topic_0237122167_en-us_topic_0059778902_sdd2da7fe44624eb99ee77013ff96c6bd)
+1. [?](dolphin_prepare.md#en-us_topic_0283137542_en-us_topic_0237122167_en-us_topic_0059778902_sdd2da7fe44624eb99ee77013ff96c6bd)
 
 This parameter is a USERSET parameter. Set it based on instructions provided in [Table 1](https://docs.opengauss.org/en/docs/latest/database_administration_guide/reset_parameters.html).
 
