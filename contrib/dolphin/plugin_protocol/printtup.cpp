@@ -28,6 +28,7 @@
 #include "libpq/libpq.h"
 #include "libpq/pqformat.h"
 #include "tcop/pquery.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
@@ -69,6 +70,21 @@ static inline bool check_need_free_date_output(const char* str)
 {
     return ((char*)str == u_sess->utils_cxt.dateoutput_buffer);
 }
+
+/* Only the matching Dolphin formatter can replace the function selected by fmgr. */
+static char* output_float_for_printtup(PrinttupAttrInfo* info, Datum value, char* buffer, int* length)
+{
+    if (info->typoutput == F_FLOAT4OUT && info->finfo.fn_addr == float4out) {
+        return pg_ftoa_printtup(DatumGetFloat4(value), buffer, length);
+    }
+    if (info->typoutput == F_FLOAT8OUT && info->finfo.fn_addr == float8out) {
+        return pg_dtoa_printtup(DatumGetFloat8(value), buffer, length);
+    }
+
+    *length = -1;
+    return OutputFunctionCall(&info->finfo, value);
+}
+
 DestReceiver* CreateSqlProcSpiDestReciver(CommandDest dest)
 {
     DestReceiver* resdr = NULL;
@@ -438,6 +454,7 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
 
     myState->attrinfo = typeinfo;
     myState->nattrs = numAttrs;
+    myState->has_binary_format = false;
     if (numAttrs <= 0) {
         return;
     }
@@ -468,6 +485,8 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
             typeinfo->attrs[i].atttypid = UNKNOWNOID;
         }
 
+        thisState->attisdropped = typeinfo->attrs[i].attisdropped;
+        thisState->is_anyarray = (typeinfo->attrs[i].atttypid == ANYARRAYOID);
         thisState->format = format;
         if (format == 0) {
             getTypeOutputInfo(typeinfo->attrs[i].atttypid, &thisState->typoutput, &thisState->typisvarlena);
@@ -480,6 +499,7 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
             construct_conversion_fmgr_info(
                 thisState->encoding, u_sess->mb_cxt.ClientEncoding->encoding, (void*)&thisState->convert_finfo);
         } else if (format == 1) {
+            myState->has_binary_format = true;
             getTypeBinaryOutputInfo(typeinfo->attrs[i].atttypid, &thisState->typsend, &thisState->typisvarlena);
             fmgr_info(thisState->typsend, &thisState->finfo);
             thisState->encoding = PG_INVALID_ENCODING; // just initialize, should not be used
@@ -611,6 +631,8 @@ static void spi_proc_printtup_prepare_info(DR_Dolphin_proc_printtup *myState, Tu
             typeinfo->attrs[i].atttypid = UNKNOWNOID;
         }
 
+        thisState->attisdropped = typeinfo->attrs[i].attisdropped;
+        thisState->is_anyarray = (typeinfo->attrs[i].atttypid == ANYARRAYOID);
         thisState->format = format;
         if (format == 0) {
             getTypeOutputInfo(typeinfo->attrs[i].atttypid, &thisState->typoutput, &thisState->typisvarlena);
@@ -633,7 +655,6 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
     int natts = typeinfo->natts;
     int i;
     bool needFree = false;
-    bool binary = false;
     /* just as we define in backend/commands/analyze.cpp */
 #define WIDTH_THRESHOLD 1024
 
@@ -643,27 +664,8 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
 
 #ifdef PGXC
 
-    /*
-     * The datanodes would have sent all attributes in TEXT form. But
-     * if the client has asked for any attribute to be sent in a binary format,
-     * then we must decode the datarow and send every attribute in the format
-     * that the client has asked for. Otherwise its ok to just forward the
-     * datarow as it is
-     */
-    for (i = 0; i < natts; ++i) {
-        PrinttupAttrInfo *thisState = myState->myinfo + i;
-        if (thisState->format != 0) {
-            binary = true;
-            break;
-        }
-    }
-
-    /*
-     * If we are having DataRow-based tuple we do not have to encode attribute
-     * values, just send over the DataRow message as we received it from the
-     * Datanode
-     */
-    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) && !binary) {
+    /* The SPI procedure receiver uses only text formats. */
+    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding())) {
         pq_beginmessage_reuse(buf, 'D');
         appendBinaryStringInfo(buf, slot->tts_dataRow, slot->tts_dataLen);
         pq_endmessage_reuse(buf);
@@ -694,12 +696,12 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
          * skip null value attribute,
          * we need to skip the droped columns for analyze global stats.
          */
-        if (slot->tts_isnull[i] || typeinfo->attrs[i].attisdropped) {
+        if (slot->tts_isnull[i] || thisState->attisdropped) {
             pq_sendint32(buf, (uint32)-1);
             continue;
         }
 
-        if (typeinfo->attrs[i].atttypid == ANYARRAYOID && slot->tts_dataRow != NULL) {
+        if (thisState->is_anyarray && slot->tts_dataRow != NULL) {
             /*
              * For ANYARRAY type, the not null DataRow-based tuple indicates the value in
              * attr had been converted to CSTRING type previously by using anyarray_out.
@@ -710,14 +712,19 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
             if (thisState->format == 0) {
                 /* Text output */
                 char *outputstr = NULL;
+                char floatbuf[130]; /* room for MAXDOUBLEWIDTH and the terminator */
+                int out_len = -1;
 #ifndef ENABLE_MULTIPLE_NODES
                 t_thrd.xact_cxt.callPrint = true;
 #endif
                 needFree = false;
                 switch (thisState->typoutput) {
+                    case F_INT2OUT:
                     case F_INT4OUT: {
                         int length32 = 0;
-                        outputstr = pg_ltoa_printtup(DatumGetInt32(attr), &length32);
+                        const int32 value = thisState->typoutput == F_INT2OUT ?
+                            DatumGetInt16(attr) : DatumGetInt32(attr);
+                        outputstr = pg_ltoa_printtup(value, &length32);
 #ifndef ENABLE_MULTIPLE_NODES
                         t_thrd.xact_cxt.callPrint = false;
 #endif
@@ -735,6 +742,14 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
                                                     (void *)&thisState->convert_finfo);
                         continue;
                     }
+                    case F_OIDOUT:
+                        outputstr = pg_ultoa_printtup(DatumGetObjectId(attr), &out_len);
+                        break;
+                    case F_FLOAT4OUT:
+                    case F_FLOAT8OUT:
+                        outputstr = output_float_for_printtup(thisState, attr, floatbuf, &out_len);
+                        needFree = (out_len < 0);
+                        break;
                     case F_BPCHAROUT:
                         /* support dolphin customizing bpcharout */
                         outputstr = OutputFunctionCall(&thisState->finfo, attr);
@@ -745,7 +760,7 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
                         needFree = !check_need_free_varchar_output(outputstr);
                         break;
                     case F_NUMERIC_OUT:
-                        outputstr = output_numeric_out(DatumGetNumeric(attr));
+                        outputstr = output_numeric_out(DatumGetNumeric(attr), &out_len);
                         needFree = !check_need_free_numeric_output(outputstr);
                         break;
                     case F_DATE_OUT:
@@ -761,7 +776,8 @@ void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self)
 #ifndef ENABLE_MULTIPLE_NODES
                 t_thrd.xact_cxt.callPrint = false;
 #endif
-                pq_sendcountedtext_printtup(buf, outputstr, strlen(outputstr), thisState->encoding, (void*)&thisState->convert_finfo);
+                pq_sendcountedtext_printtup(buf, outputstr, out_len >= 0 ? out_len : (int)strlen(outputstr),
+                                            thisState->encoding, (void*)&thisState->convert_finfo);
                 if (needFree) {
                     pfree(outputstr);
                 }
@@ -896,7 +912,6 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
     int natts = typeinfo->natts;
     int i;
     bool need_free = false;
-    bool binary = false;
     /* just as we define in backend/commands/analyze.cpp */
 #define WIDTH_THRESHOLD 1024
 
@@ -906,27 +921,9 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
 
 #ifdef PGXC
 
-    /*
-     * The datanodes would have sent all attributes in TEXT form. But
-     * if the client has asked for any attribute to be sent in a binary format,
-     * then we must decode the datarow and send every attribute in the format
-     * that the client has asked for. Otherwise its ok to just forward the
-     * datarow as it is
-     */
-    for (i = 0; i < natts; ++i) {
-        PrinttupAttrInfo *thisState = myState->myinfo + i;
-        if (thisState->format != 0) {
-            binary = true;
-            break;
-        }
-    }
-
-    /*
-     * If we are having DataRow-based tuple we do not have to encode attribute
-     * values, just send over the DataRow message as we received it from the
-     * Datanode
-     */
-    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) && !binary) {
+    /* Forward a DataRow unchanged when all requested formats are text. */
+    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) &&
+        !myState->has_binary_format) {
         pq_beginmessage_reuse(buf, 'D');
         appendBinaryStringInfo(buf, slot->tts_dataRow, slot->tts_dataLen);
         AddCheckInfo(buf);
@@ -957,12 +954,12 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
          * skip null value attribute,
          * we need to skip the droped columns for analyze global stats.
          */
-        if (slot->tts_isnull[i] || typeinfo->attrs[i].attisdropped) {
+        if (slot->tts_isnull[i] || thisState->attisdropped) {
             pq_sendint32(buf, (uint32)-1);
             continue;
         }
 
-        if (typeinfo->attrs[i].atttypid == ANYARRAYOID && slot->tts_dataRow != NULL) {
+        if (thisState->is_anyarray && slot->tts_dataRow != NULL) {
             /*
              * For ANYARRAY type, the not null DataRow-based tuple indicates the value in
              * attr had been converted to CSTRING type previously by using anyarray_out.
@@ -973,6 +970,8 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
             if (thisState->format == 0) {
                 /* Text output */
                 char *outputstr = NULL;
+                char floatbuf[130]; /* room for MAXDOUBLEWIDTH and the terminator */
+                int out_len = -1;
                 char *zero_without_escape_output = NULL;
                 int actual_len = 0;
 #ifndef ENABLE_MULTIPLE_NODES
@@ -980,9 +979,12 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
 #endif
                 need_free = false;
                 switch (thisState->typoutput) {
+                    case F_INT2OUT:
                     case F_INT4OUT: {
                         int length32 = 0;
-                        outputstr = pg_ltoa_printtup(DatumGetInt32(attr), &length32);
+                        const int32 value = thisState->typoutput == F_INT2OUT ?
+                            DatumGetInt16(attr) : DatumGetInt32(attr);
+                        outputstr = pg_ltoa_printtup(value, &length32);
 #ifndef ENABLE_MULTIPLE_NODES
                         t_thrd.xact_cxt.callPrint = false;
 #endif
@@ -1000,6 +1002,13 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
                                                     (void *)&thisState->convert_finfo);
                         continue;
                     }
+                    case F_OIDOUT:
+                        outputstr = pg_ultoa_printtup(DatumGetObjectId(attr), &out_len);
+                        break;
+                    case F_FLOAT4OUT:
+                    case F_FLOAT8OUT:
+                        outputstr = output_float_for_printtup(thisState, attr, floatbuf, &out_len);
+                        break;
                     case F_BPCHAROUT:
                         outputstr = output_text_to_cstring((text*)DatumGetPointer(attr));
                         if (!SQL_MODE_PAD_CHAR_TO_FULL_LENGTH()) {
@@ -1012,7 +1021,7 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
                         need_free = !check_need_free_varchar_output(outputstr);
                         break;
                     case F_NUMERIC_OUT: 
-                        outputstr = output_numeric_out(DatumGetNumeric(attr));
+                        outputstr = output_numeric_out(DatumGetNumeric(attr), &out_len);
                         need_free = !check_need_free_numeric_output(outputstr);
                         break;
                     case F_DATE_OUT:
@@ -1048,7 +1057,8 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
                     dolphin_pq_sendcountedtext_binary_printtup(buf, zero_without_escape_output, actual_len, thisState->encoding, (void*)&thisState->convert_finfo);
                     pfree(zero_without_escape_output);
                 } else {
-                    pq_sendcountedtext_printtup(buf, outputstr, strlen(outputstr), thisState->encoding, (void*)&thisState->convert_finfo);
+                    pq_sendcountedtext_printtup(buf, outputstr, out_len >= 0 ? out_len : (int)strlen(outputstr),
+                                                thisState->encoding, (void*)&thisState->convert_finfo);
                 }
                 if (need_free) {
                     pfree(outputstr);

@@ -4396,7 +4396,7 @@ static bool IsPartitionDeltaCudesc(Oid relOid)
 
     const char *relname = RelationGetRelationName(rel);
     if (strncmp(relname, PARTITION_DELTA_NAME, strlen(PARTITION_DELTA_NAME)) == 0) {
-        attnum = Anum_pg_partition_reltoastrelid;
+        attnum = Anum_pg_partition_deltarelid;
     } else if (strncmp(relname, PARTITION_CUDESC_NAME, strlen(PARTITION_CUDESC_NAME)) == 0) {
         attnum = Anum_pg_partition_relcudescrelid;
     } else {
@@ -19734,7 +19734,9 @@ static void CheckAuthForChangeTableOwner(Oid newOwnerId)
             errmsg("Non-initial user is not allowed to change the table owner to initial owner.")));
     }
 
-    if (g_instance.attr.attr_security.enablePrivilegesSeparate && superuser() &&
+    if (!u_sess->attr.attr_sql.enable_cluster_resize &&
+        g_instance.attr.attr_security.enablePrivilegesSeparate && superuser() &&
+        GetUserId() != BOOTSTRAP_SUPERUSERID &&
         (isSecurityadmin(newOwnerId) || isAuditadmin(newOwnerId))) {
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
             errmsg("if enablePrivilegesSeparate is enabled, system admin is"
@@ -34653,11 +34655,12 @@ void CreateWeakPasswordDictionary(CreateWeakPasswordDictionaryStmt* stmt)
     foreach (pwd_obj, stmt->weak_password_string_list) {
         Datum values[Natts_gs_global_config] = {0};
         bool nulls[Natts_gs_global_config] = {false};
-        if (password_contain_space(((Value*)lfirst(pwd_obj))->val.str)) {
+        char* inputEntry = ((Value*)lfirst(pwd_obj))->val.str;
+        if (password_contain_space(inputEntry)) {
             continue;
         }
-        char* password = pstrdup(((Value*)lfirst(pwd_obj))->val.str);
-        size_t passwordBufferSize = strlen(password) + 1;
+        char* dictionaryEntry = pstrdup(inputEntry);
+        const size_t entrySize = strlen(dictionaryEntry) + 1;
         const char* name = "weak_password";
         TableScanDesc scan = tableam_scan_begin(rel, SnapshotNow, 0, NULL);
         TupleDesc tupdesc = RelationGetDescr(rel);
@@ -34669,7 +34672,7 @@ void CreateWeakPasswordDictionary(CreateWeakPasswordDictionaryStmt* stmt)
                 continue;
             }
             char* existingPassword = text_to_cstring(DatumGetTextP(ex_datum));
-            bool passwordExists = strcmp(existingPassword, password) == 0;
+            bool passwordExists = strcmp(existingPassword, dictionaryEntry) == 0;
             size_t existingPasswordBufferSize = strlen(existingPassword) + 1;
             errno_t rc = memset_s(existingPassword, existingPasswordBufferSize, 0, existingPasswordBufferSize);
             securec_check(rc, "\0", "\0");
@@ -34683,14 +34686,16 @@ void CreateWeakPasswordDictionary(CreateWeakPasswordDictionaryStmt* stmt)
         tableam_scan_end(scan);
         if (flag == false) {
             values[Anum_gs_global_config_name - 1] = DirectFunctionCall1(namein, CStringGetDatum(name));
-            values[Anum_gs_global_config_value - 1] = CStringGetTextDatum(password);
+            values[Anum_gs_global_config_value - 1] = CStringGetTextDatum(dictionaryEntry);
             tup = (HeapTuple) heap_form_tuple(RelationGetDescr(rel), values, nulls);
             simple_heap_insert(rel, tup);
             heap_freetuple_ext(tup);
         }
-        errno_t rc = memset_s(password, passwordBufferSize, 0, passwordBufferSize);
+        errno_t rc = memset_s(inputEntry, entrySize, 0, entrySize);
         securec_check(rc, "\0", "\0");
-        pfree_ext(password);
+        rc = memset_s(dictionaryEntry, entrySize, 0, entrySize);
+        securec_check(rc, "\0", "\0");
+        pfree_ext(dictionaryEntry);
     }
     heap_close(rel, RowExclusiveLock);
 }

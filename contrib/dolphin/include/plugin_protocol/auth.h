@@ -30,6 +30,10 @@
 extern int dolphin_conn_handshake(Port* port);
 extern void dolphin_client_authentication(Port* port);
 extern void dolphin_finish_authentication();
+
+/* The Server authentication timer sets this flag for the current thread. */
+extern THR_LOCAL volatile bool g_authenticationTimedOut;
+
 bool tls_secure_initialize();
 int TlsSecureOpen(Port* port);
 

@@ -46,7 +46,7 @@ struct DR_Dolphin_proc_printtup {
 
 
 #ifdef DOLPHIN
-extern char* output_numeric_out(Numeric num);
+extern char* output_numeric_out(Numeric num, int* out_len = NULL);
 extern void printtupStream(TupleTableSlot* slot, DestReceiver* self);
 extern void printBatch(VectorBatch* batch, DestReceiver* self);
 #endif
