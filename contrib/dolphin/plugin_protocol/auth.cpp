@@ -29,6 +29,7 @@
 #include "catalog/pg_authid.h"
 #include "catalog/namespace.h"
 #include "access/xact.h"
+#include "threadpool/threadpool.h"
 #include "utils/acl.h"
 #include "parser/scansup.h"
 #include "utils/builtins.h"
@@ -194,7 +195,9 @@ int dolphin_conn_handshake(Port* port)
 void dolphin_client_authentication(Port *port)
 {
     dophin_hba_authentication(port);
-    temp_Conn_Mysql_Info->authentication_pending = true;
+    if (!g_authenticationTimedOut) {
+        temp_Conn_Mysql_Info->authentication_pending = true;
+    }
 }
 
 void dolphin_finish_authentication()
@@ -251,6 +254,7 @@ void dolphin_finish_authentication()
 void dophin_hba_authentication(Port *port)
 {
     int status = STATUS_ERROR;
+    const int elevel = IS_THREAD_POOL_WORKER ? ERROR : FATAL;
     /* Database Security: Support password complexity */
     char details[PGAUDIT_MAXLENGTH] = {0};
     errno_t rc = EOK;
@@ -282,7 +286,7 @@ void dophin_hba_authentication(Port *port)
             (void)pg_getnameinfo_all(
                 &port->raddr.addr, port->raddr.salen, hostinfo, sizeof(hostinfo), NULL, 0, NI_NUMERICHOST);
 #ifdef USE_SSL
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("pg_hba.conf rejects connection for host \"%s\", user \"%s\", database \"%s\", %s",
                             hostinfo,
@@ -290,7 +294,7 @@ void dophin_hba_authentication(Port *port)
                             port->database_name,
                             port->ssl ? _("SSL on") : _("SSL off"))));
 #else
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("pg_hba.conf rejects connection for host \"%s\", user \"%s\", database \"%s\"",
                             hostinfo,
@@ -329,7 +333,7 @@ void dophin_hba_authentication(Port *port)
             : 0)
 
 #ifdef USE_SSL
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("no pg_hba.conf entry for host \"%s\", user \"%s\", database \"%s\", %s",
                         hostinfo,
@@ -338,7 +342,7 @@ void dophin_hba_authentication(Port *port)
                         port->ssl ? _("SSL on") : _("SSL off")),
                     HOSTNAME_LOOKUP_DETAIL(port)));
 #else
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("no pg_hba.conf entry for host \"%s\", user \"%s\", database \"%s\"",
                         hostinfo,
@@ -352,8 +356,14 @@ void dophin_hba_authentication(Port *port)
         case uaMD5:
         case uaSHA256:
         case uaSM3: {
-            if (!exec_mysql_password_auth(port)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("failed in auth check, role:%s", port->user_name))); 
+            const bool authenticated = exec_mysql_password_auth(port);
+            if (g_authenticationTimedOut) {
+                /* PerformAuthentication closes the connection after stopping the timer. */
+                return;
+            }
+            if (!authenticated) {
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD),
+                    errmsg("failed in auth check, role:%s", port->user_name)));
             }
             break;
         }
@@ -374,7 +384,7 @@ void dophin_hba_authentication(Port *port)
                     NULL, 0,
                     NI_NUMERICHOST);
 
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("pg_hba.conf entry specifies unsupported dolphin authentication for host \"%s\", user \"%s\", database \"%s\"",
                     hostinfo, port->user_name, port->database_name),
@@ -539,6 +549,20 @@ static bool deserialize(const char*serialized_string, char*salt, char*digest, un
     return FALSE;
 }
 
+static bool read_mysql_auth_response(StringInfo buf)
+{
+    const int status = dq_getmessage(buf, 0);
+    if (g_authenticationTimedOut) {
+        /* A partial plaintext response may be present beyond buf->len. */
+        const errno_t rc = memset_s(buf->data, buf->maxlen, 0, buf->maxlen);
+        if (rc != EOK) {
+            elog(ERROR, "could not clear MySQL authentication response buffer");
+        }
+        return false;
+    }
+    return status == STATUS_OK;
+}
+
 static bool full_authenticate_mysql_caching_sha2(const char* stored_password, Port *port)
 {
     char        *fast_passwd = (char*)palloc(SHA2_HASH_SIZE * 2 + 1);
@@ -559,10 +583,11 @@ static bool full_authenticate_mysql_caching_sha2(const char* stored_password, Po
     dq_putmessage(buf->data, buf->len);
     pq_flush();
 
-    if (dq_getmessage(buf, 0) != STATUS_OK) {
+    if (!read_mysql_auth_response(buf)) {
+        pfree(fast_passwd);
         DestroyStringInfo(buf);
         return FALSE;
-    }   
+    }
     
     plaintext_passwd = dq_get_string_null(buf);
     char *full_passwd = TextDatumGetCString(DirectFunctionCall2(make_scrambled_full_password_sha2,
@@ -638,15 +663,13 @@ bool exec_mysql_password_auth(Port *port)
             dq_putmessage(fast_OK->data, fast_OK->len);
             pq_flush();
             DestroyStringInfo(fast_OK);
+            ret = true;
         } else {
-            //full authentication
-            if (!full_authenticate_mysql_caching_sha2(stored_password, port)) {
-                ret = false;
+            ret = full_authenticate_mysql_caching_sha2(stored_password, port);
+            if (!ret && !g_authenticationTimedOut) {
                 ereport(WARNING, (errmsg("full authenticate failed!")));
-                goto release;
             }
         }
-        ret = true;
     } else {
         if ((Dophin_Flags & CLIENT_PLUGIN_AUTH) && (temp_Conn_Mysql_Info->client_capabilities & CLIENT_PLUGIN_AUTH)) {
             StringInfo buf = makeStringInfo();
@@ -655,8 +678,9 @@ bool exec_mysql_password_auth(Port *port)
             // flush send buffer data to client
             pq_flush();
             // read user login request packet
-            if (dq_getmessage(buf, 0) != STATUS_OK) {
-                return EOF;
+            if (!read_mysql_auth_response(buf)) {
+                DestroyStringInfo(buf);
+                goto release;
             }
             auth_response = read_switch_response(buf);
             rc = memcpy_s(temp_Conn_Mysql_Info->conn_native_token, CLIENT_PASSWORD_NATIVE_TOKEN_LEN + 1,

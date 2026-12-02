@@ -15,6 +15,7 @@
 
 #include "postgres.h"
 #include "knl/knl_variable.h"
+#include "access/xact.h"
 
 #include <limits.h>
 #include <float.h>
