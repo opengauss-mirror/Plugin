@@ -70,16 +70,16 @@ spqplugin.enable_spq = on
 
 The multi-server parallel query feature currently supports certain DQL, DDL, and DML statements. For details, see:
 
-[SELECT](spqplugin-SELECT.md)
+[SELECT](spqplugin_select.md)
 
-[CREATE INDEX](spqplugin-CREATE-INDEX.md)
+[CREATE INDEX](spqplugin_create_index.md)
 
-[INSERT](spqplugin-INSERT.md)
+[INSERT](spqplugin_insert.md)
 
-[DELETE](spqplugin-DELETE.md)
+[DELETE](spqplugin_delete.md)
 
-[UPDATE](spqplugin-UPDATE.md)
+[UPDATE](spqplugin_update.md)
 
 ## SQL Reference
 
-- [SQL](spqplugin-SQL.md)
+- [SQL](spqplugin_sql.md)
