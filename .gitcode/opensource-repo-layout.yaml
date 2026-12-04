@@ -25,8 +25,12 @@ directories:
     type: test
   - path: ./contrib/age/src/backend/
     type: third_party
+  - path: ./contrib/age/src/include/
+    type: third_party
   - path: ./contrib/age/tools/
     type: upstream
+  - path: ./contrib/amcheck/
+    type: third_party
   - path: ./contrib/chparser/
     type: third_party
   - path: ./contrib/dolphin/proto_jdbc/
@@ -34,6 +38,8 @@ directories:
   - path: ./contrib/dolphin/server_fastcheck/
     type: test
   - path: ./contrib/orafce/
+    type: third_party
+  - path: ./contrib/spq_plugin/include/spq_optimizer_util/
     type: third_party
   - path: ./contrib/spq_plugin/build/
     type: upstream
@@ -55,6 +61,94 @@ directories:
     type: docs
   - path: ./docs/
     type: docs
+  # Exact paths for headers that retain openGauss-server or Greenplum attribution.
+  - path: "./contrib/dolphin/include/fmgrtab.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_commands/defrem.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_executor/functions.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_nodes/parsenodes.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_optimizer/clauses.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_optimizer/pgxcplan.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_optimizer/plancat.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_optimizer/planmain.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_optimizer/planner.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_optimizer/prep.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/analyze.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/gramparse.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/keywords.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/kwlookup.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_agg.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_clause.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_coerce.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_collate.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_cte.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_func.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_merge.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_oper.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_relation.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parse_utilcmd.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/parser.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_parser/scanner.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_storage/hash.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_utils/fmgr_hook.h"
+    type: upstream
+  - path: "./contrib/dolphin/include/plugin_utils/plpgsql.h"
+    type: upstream
+  - path: "./contrib/dolphin/plugin_pl/plpgsql/src/pl_reserved_kwlist.h"
+    type: upstream
+  - path: "./contrib/dolphin/plugin_pl/plpgsql/src/pl_unreserved_kwlist.h"
+    type: upstream
+  - path: "./contrib/spq_plugin/include/spq/spq_hash.h"
+    type: upstream
+  - path: "./contrib/spq_plugin/include/spq/spq_mutate.h"
+    type: upstream
+  - path: "./contrib/spq_plugin/include/spq/spq_plan.h"
+    type: upstream
+  - path: "./contrib/spq_plugin/include/spq/spq_util.h"
+    type: upstream
+  - path: "./contrib/spq_plugin/include/spq/uri.h"
+    type: upstream
+  # Protocol headers that retain the original China Unicom Mulan PSL v2 notices.
+  - path: "./contrib/dolphin/include/plugin_protocol/auth.h"
+    type: third_party
+  - path: "./contrib/dolphin/include/plugin_protocol/dqformat.h"
+    type: third_party
+  - path: "./contrib/dolphin/include/plugin_protocol/handler.h"
+    type: third_party
+  - path: "./contrib/dolphin/include/plugin_protocol/password.h"
+    type: third_party
+  - path: "./contrib/dolphin/include/plugin_protocol/printtup.h"
+    type: third_party
+  - path: "./contrib/dolphin/include/plugin_protocol/proto_com.h"
+    type: third_party
+  - path: "./contrib/dolphin/include/plugin_protocol/startup.h"
+    type: third_party
 files:
   - path: ./LICENSE
     type: license
