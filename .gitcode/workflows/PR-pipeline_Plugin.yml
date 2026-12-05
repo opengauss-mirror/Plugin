@@ -8,7 +8,7 @@
 # MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 # See the Mulan PSL v2 for more details.
 
-name: openGauss_Plugin_PR
+name: PR-pipeline_Plugin
 
 on:
   pull_request_target:
@@ -128,7 +128,7 @@ stages:
     select: selected_by_default
     jobs:
       plugin_compile:
-        name: plugin_compile
+        name: UT_plugin
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_compile == 'yes' }}
         continue-on-error: true
@@ -156,7 +156,7 @@ stages:
               fi
 
       docker_compile:
-        name: docker_compile
+        name: UT_docker
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_compile == 'yes' }}
         continue-on-error: true
