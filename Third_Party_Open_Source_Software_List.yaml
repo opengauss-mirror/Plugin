@@ -11,3 +11,8 @@ chparser:
   cpeName: chparser
   version: '1.0'
   url: 'http://github.com/amutu/chparser/'
+
+pg_hashids:
+  cpeName: pg_hashids
+  version: 1.3.0
+  url: 'https://github.com/iCyberon/pg_hashids'

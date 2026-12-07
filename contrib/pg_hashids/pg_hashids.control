@@ -1,0 +1,5 @@
+# pg_hashids extension for openGauss
+default_version = '1.3'
+comment = 'short unique id generator using hashids'
+module_pathname = '$libdir/pg_hashids'
+relocatable = true
