@@ -61,10 +61,13 @@ directories:
     type: docs
   - path: ./docs/
     type: docs
-  # Exact paths for headers that retain openGauss-server or Greenplum attribution.
+files:
+  - path: ./LICENSE
+    type: license
+  - path: ./Third_Party_Open_Source_Software_Notice
+    type: notice
+  # Inherited or adapted openGauss-server and Greenplum headers.
   - path: "./contrib/dolphin/include/fmgrtab.h"
-    type: upstream
-  - path: "./contrib/dolphin/include/plugin_commands/defrem.h"
     type: upstream
   - path: "./contrib/dolphin/include/plugin_executor/functions.h"
     type: upstream
@@ -81,8 +84,6 @@ directories:
   - path: "./contrib/dolphin/include/plugin_optimizer/planner.h"
     type: upstream
   - path: "./contrib/dolphin/include/plugin_optimizer/prep.h"
-    type: upstream
-  - path: "./contrib/dolphin/include/plugin_parser/analyze.h"
     type: upstream
   - path: "./contrib/dolphin/include/plugin_parser/gramparse.h"
     type: upstream
@@ -106,8 +107,6 @@ directories:
     type: upstream
   - path: "./contrib/dolphin/include/plugin_parser/parse_oper.h"
     type: upstream
-  - path: "./contrib/dolphin/include/plugin_parser/parse_relation.h"
-    type: upstream
   - path: "./contrib/dolphin/include/plugin_parser/parse_utilcmd.h"
     type: upstream
   - path: "./contrib/dolphin/include/plugin_parser/parser.h"
@@ -118,15 +117,11 @@ directories:
     type: upstream
   - path: "./contrib/dolphin/include/plugin_utils/fmgr_hook.h"
     type: upstream
-  - path: "./contrib/dolphin/include/plugin_utils/plpgsql.h"
-    type: upstream
   - path: "./contrib/dolphin/plugin_pl/plpgsql/src/pl_reserved_kwlist.h"
     type: upstream
   - path: "./contrib/dolphin/plugin_pl/plpgsql/src/pl_unreserved_kwlist.h"
     type: upstream
   - path: "./contrib/spq_plugin/include/spq/spq_hash.h"
-    type: upstream
-  - path: "./contrib/spq_plugin/include/spq/spq_mutate.h"
     type: upstream
   - path: "./contrib/spq_plugin/include/spq/spq_plan.h"
     type: upstream
@@ -134,23 +129,21 @@ directories:
     type: upstream
   - path: "./contrib/spq_plugin/include/spq/uri.h"
     type: upstream
-  # Protocol headers that retain the original China Unicom Mulan PSL v2 notices.
-  - path: "./contrib/dolphin/include/plugin_protocol/auth.h"
-    type: third_party
+  # Protocol headers carrying the original China Unicom contribution notices.
   - path: "./contrib/dolphin/include/plugin_protocol/dqformat.h"
-    type: third_party
+    type: upstream
   - path: "./contrib/dolphin/include/plugin_protocol/handler.h"
-    type: third_party
+    type: upstream
   - path: "./contrib/dolphin/include/plugin_protocol/password.h"
-    type: third_party
-  - path: "./contrib/dolphin/include/plugin_protocol/printtup.h"
-    type: third_party
+    type: upstream
   - path: "./contrib/dolphin/include/plugin_protocol/proto_com.h"
-    type: third_party
+    type: upstream
   - path: "./contrib/dolphin/include/plugin_protocol/startup.h"
-    type: third_party
-files:
-  - path: ./LICENSE
-    type: license
-  - path: ./Third_Party_Open_Source_Software_Notice
-    type: notice
+    type: upstream
+  # pg_hashids port files with retained MIT attribution.
+  - path: "./contrib/pg_hashids/hashids.cpp"
+    type: upstream
+  - path: "./contrib/pg_hashids/hashids.h"
+    type: upstream
+  - path: "./contrib/pg_hashids/pg_hashids.cpp"
+    type: upstream
