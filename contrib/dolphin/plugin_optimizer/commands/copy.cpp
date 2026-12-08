@@ -1102,6 +1102,16 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
     Oid relid;
 
     stmt->hashstate.has_histhash = false;
+#ifdef ENABLE_MULTIPLE_NODES
+    /*
+     * we can't retry gsql \copy from command and JDBC 'CopyManager.copyIn' operation,
+     * since these kinds of copy from fetch data from client, so we disallow CN Retry here.
+     */
+    if (is_from && pipe) {
+        StmtRetrySetQuerytUnsupportedFlag();
+    }
+#endif
+
     WHITEBOX_TEST_STUB("DoCopy_Begin", WhiteboxDefaultErrorEmit);
 
     /* Disallow copy to/from files except to users with appropriate permission. */
@@ -1126,7 +1136,12 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
 
         TrForbidAccessRbObject(RelationRelationId, RelationGetRelid(rel), stmt->relation->relname);
 
+#ifdef ENABLE_MULTIPLE_NODES
+        if (!STMT_RETRY_ENABLED && rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP &&
+            !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#else
         if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#endif
             heap_close(rel, (is_from ? RowExclusiveLock : AccessShareLock));
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),

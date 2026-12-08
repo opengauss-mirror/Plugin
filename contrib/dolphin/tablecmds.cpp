@@ -564,7 +564,8 @@ static void UpdatePgPartitionFirstAfter(Relation rel, int startattnum, int endat
     bool is_modified, bool *hasPartition);
 static void UpdatePgTriggerFirstAfter(Relation rel, int startattnum, int endattnum, bool is_increase);
 static void UpdatePgRlspolicyFirstAfter(Relation rel, int startattnum, int endattnum, bool is_increase);
-static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bool keep_star);
+static ViewInfoForAdd *GetViewInfoFirstAfter(
+    const char *rel_name, Oid objid, bool keep_star, bool rejectNonSelectRules);
 
 static void UpdateDependRefobjsubidFirstAfter(Relation rel, Oid myrelid, int curattnum, int newattnum,
     bool *has_depend);
@@ -2411,6 +2412,11 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
             errdetail("The kernel may treat it as a %s table of materialized view",
                 ISMATMAP(relname) ? "map" : "mlog")));
     }
+
+#ifdef ENABLE_MULTIPLE_NODES
+    if (stmt->relation->relpersistence == RELPERSISTENCE_UNLOGGED && STMT_RETRY_ENABLED)
+        stmt->relation->relpersistence = RELPERSISTENCE_PERMANENT;
+#endif
 
     /* During grayscale upgrade, forbid creating LIST/RANGE tables if workingVersionNum is too low. */
     if (stmt->distributeby != NULL) {
@@ -13698,7 +13704,8 @@ static void UpdatePgPartitionFirstAfter(Relation rel, int startattnum, int endat
 }
 
 
-static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bool keep_star)
+static ViewInfoForAdd *GetViewInfoFirstAfter(
+    const char *rel_name, Oid objid, bool keep_star, bool rejectNonSelectRules)
 {
     ScanKeyData entry;
     ViewInfoForAdd *info = NULL;
@@ -13753,7 +13760,7 @@ static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bo
                 FreeStringInfo(&buf);
                 pfree_ext(ev_action_string);
             }
-        } else {
+        } else if (rejectNonSelectRules) {
             ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("Un-supported feature"),
@@ -13772,7 +13779,7 @@ static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bo
  * 1. add column with first or after col_name.
  * 2. modify column to first or after column.
  */
-static List *CheckPgRewriteFirstAfter(Relation rel)
+static List *CheckPgRewriteFirstAfter(Relation rel, bool rejectNonSelectRules)
 {
     ScanKeyData key[2];
     HeapTuple dep_tuple;
@@ -13803,7 +13810,8 @@ static List *CheckPgRewriteFirstAfter(Relation rel)
 
             pre_objid = dep_form->objid;
 
-            ViewInfoForAdd *info = GetViewInfoFirstAfter(NameStr(rel->rd_rel->relname), dep_form->objid, false);
+            ViewInfoForAdd *info =
+                GetViewInfoFirstAfter(NameStr(rel->rd_rel->relname), dep_form->objid, false, rejectNonSelectRules);
 
             foreach (viewinfo, query_str) {
                 ViewInfoForAdd *oldInfo = (ViewInfoForAdd *)lfirst(viewinfo);
@@ -14583,11 +14591,11 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
         UpdatePgPartitionFirstAfter(rel, newattnum, currattnum, true, false, NULL);
         UpdatePgTriggerFirstAfter(rel, newattnum, currattnum, true);
         UpdatePgRlspolicyFirstAfter(rel, newattnum, currattnum, true);
-        query_str = CheckPgRewriteFirstAfter(rel);
+        query_str = CheckPgRewriteFirstAfter(rel, true);
         tab->rewrite |= AT_REWRITE_ALTER_PERSISTENCE;
         tab->is_first_after = true;
     } else if (rel->rd_rel->relkind == RELKIND_RELATION) {
-        query_str = CheckPgRewriteFirstAfter(rel);
+        query_str = CheckPgRewriteFirstAfter(rel, false);
     }
 
     InsertPgAttributeTuple(attrdesc, &attribute, &attrExtra, NULL);
@@ -19265,7 +19273,7 @@ static void AlterColumnToFirstAfter(AlteredTableInfo* tab, Relation rel, AlterTa
     UpdatePgConstraintFirstAfter(rel, startattnum, endattnum, is_increase);
     UpdatePgConstraintConfkeyFirstAfter(rel, startattnum, endattnum, is_increase);
     UpdatePgAttrdefFirstAfter(rel, startattnum, endattnum, is_increase);
-    query_str = CheckPgRewriteFirstAfter(rel);
+    query_str = CheckPgRewriteFirstAfter(rel, true);
     UpdatePgTriggerFirstAfter(rel, startattnum, endattnum, is_increase);
     UpdatePgRlspolicyFirstAfter(rel, startattnum, endattnum, is_increase);
     CommandCounterIncrement();
@@ -22595,7 +22603,12 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
   */
 static void JudgeSmgrDsync(char relpersistence, bool copying_initfork, SMgrRelation dst, ForkNumber forkNum)
 {
+#ifdef ENABLE_MULTIPLE_NODES
+    if (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork ||
+        ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
+#else
     if (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork) {
+#endif
         smgrimmedsync(dst, forkNum);
     }
 }
@@ -22652,7 +22665,12 @@ static void copy_relation_data(Relation rel, SMgrRelation* dstptr, ForkNumber fo
      * We need to log the copied data in WAL iff WAL archiving/streaming is
      * enabled AND it's a permanent relation.
      */
+#ifdef ENABLE_MULTIPLE_NODES
+    use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork ||
+                                    ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED));
+#else
     use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork);
+#endif
 
     nblocks = smgrnblocks(src, forkNum);
 
@@ -22865,7 +22883,12 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
      * We need to log the copied data in WAL iff WAL archiving/streaming is
      * enabled AND it's a permanent relation.
      */
+#ifdef ENABLE_MULTIPLE_NODES
+    use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT ||
+                                    ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED));
+#else
     use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT);
+#endif
 
     for (src_blkno = 0; src_blkno < srcBlocks; src_blkno++) {
         OffsetNumber tupleNum = 0;
@@ -23105,7 +23128,11 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
      * wouldn't replay our earlier WAL entries. If we do not fsync those pages
      * here, they might still not be on disk when the crash occurs.
      */
+#ifdef ENABLE_MULTIPLE_NODES
+    if (relpersistence == RELPERSISTENCE_PERMANENT || ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED))
+#else
     if (relpersistence == RELPERSISTENCE_PERMANENT)
+#endif
         smgrimmedsync(dest->rd_smgr, forkNum);
 }
 
@@ -36836,7 +36863,7 @@ char* GetCreateViewCommand(const char *rel_name, HeapTuple tup, Form_pg_class re
         appendStringInfo(&buf, "AS %s", origin_def);
         return buf.data;
     }
-    view_info = GetViewInfoFirstAfter(rel_name, pg_rewrite_oid, keep_star);
+    view_info = GetViewInfoFirstAfter(rel_name, pg_rewrite_oid, keep_star, true);
     if (view_info == NULL) {
         pfree_ext(buf.data);
         return NULL; /* should not happen */

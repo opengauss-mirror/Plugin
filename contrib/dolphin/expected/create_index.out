@@ -271,17 +271,15 @@ partition by range (c1)  (
 create index t_part2_c1_idx on t_part2(c1);
 insert into t_part2 values (generate_series(1, 800), 'LOCAL INDEX');
 explain (costs off) select c1, c2 from t_part2 where c1 = 312;
-                         QUERY PLAN                          
--------------------------------------------------------------
- Partition Iterator
-   Iterations: 1
-   ->  Partitioned Bitmap Heap Scan on t_part2
-         Recheck Cond: (c1 = 312)
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Partitioned Bitmap Heap Scan on t_part2
+   Recheck Cond: (c1 = 312)
+   Selected Partitions:  2
+   ->  Partitioned Bitmap Index Scan on t_part2_c1_idx
+         Index Cond: (c1 = 312)
          Selected Partitions:  2
-         ->  Partitioned Bitmap Index Scan on t_part2_c1_idx
-               Index Cond: (c1 = 312)
-               Selected Partitions:  2
-(8 rows)
+(6 rows)
 
 select count(*) from pg_partition where parentid = 't_part2_c1_idx'::regclass;
  count 
