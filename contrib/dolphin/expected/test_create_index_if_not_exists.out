@@ -394,34 +394,28 @@ insert into startend_pt values(2,2),(3,3),(4,4),(5,5);
 insert into startend_pt values(202,202),(203,203),(204,204),(1999,1999);
 analyze startend_pt;
 explain(costs off) select c2 from startend_pt partition (p2) force index (idx_startend) where c2 > 1998;
-                             QUERY PLAN                              
----------------------------------------------------------------------
- Partition Iterator
-   Iterations: 1
-   ->  Partitioned Index Only Scan using idx_startend on startend_pt
-         Index Cond: (c2 > 1998)
-         Selected Partitions:  3
-(5 rows)
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Partitioned Index Only Scan using idx_startend on startend_pt
+   Index Cond: (c2 > 1998)
+   Selected Partitions:  3
+(3 rows)
 
 explain(costs off) select c2 from startend_pt partition for (200) force index (idx_startend) where c2 > 1998;
-                             QUERY PLAN                              
----------------------------------------------------------------------
- Partition Iterator
-   Iterations: 1
-   ->  Partitioned Index Only Scan using idx_startend on startend_pt
-         Index Cond: (c2 > 1998)
-         Selected Partitions:  2
-(5 rows)
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Partitioned Index Only Scan using idx_startend on startend_pt
+   Index Cond: (c2 > 1998)
+   Selected Partitions:  2
+(3 rows)
 
 explain(costs off) select c2 from startend_pt partition (p2) where c2 > 1998;
-                QUERY PLAN                 
--------------------------------------------
- Partition Iterator
-   Iterations: 1
-   ->  Partitioned Seq Scan on startend_pt
-         Filter: (c2 > 1998)
-         Selected Partitions:  3
-(5 rows)
+             QUERY PLAN              
+-------------------------------------
+ Partitioned Seq Scan on startend_pt
+   Filter: (c2 > 1998)
+   Selected Partitions:  3
+(3 rows)
 
 drop table if exists list_list;
 NOTICE:  table "list_list" does not exist, skipping
@@ -445,26 +439,22 @@ insert into list_list values('100', '2', '1', 1);
 insert into list_list values('100', '1', '1', 1);
 analyze list_list;
 explain (costs off) select  user_no from list_list subpartition (pa1) use index (idx_list) where user_no = 1;
-                             QUERY PLAN                              
----------------------------------------------------------------------
- Partition Iterator
-   Iterations: 1, Sub Iterations: 1
-   ->  Partitioned Seq Scan on list_list
-         Filter: ((user_no)::double precision = 1::double precision)
-         Selected Partitions:  1
-         Selected Subpartitions:  1:1
-(6 rows)
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Partitioned Seq Scan on list_list
+   Filter: ((user_no)::double precision = 1::double precision)
+   Selected Partitions:  1
+   Selected Subpartitions:  1:1
+(4 rows)
 
 explain (costs off)select  user_no from list_list subpartition for (100,4) use index (idx_list) where user_no = 1;
-                             QUERY PLAN                              
----------------------------------------------------------------------
- Partition Iterator
-   Iterations: 1, Sub Iterations: 1
-   ->  Partitioned Seq Scan on list_list
-         Filter: ((user_no)::double precision = 1::double precision)
-         Selected Partitions:  1
-         Selected Subpartitions:  1:1
-(6 rows)
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Partitioned Seq Scan on list_list
+   Filter: ((user_no)::double precision = 1::double precision)
+   Selected Partitions:  1
+   Selected Subpartitions:  1:1
+(4 rows)
 
 -- not support in a database 
 create table db_ID1097168_tb (col1 int ,col2 int,col3 int,col4 varchar(10));

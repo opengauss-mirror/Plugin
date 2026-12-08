@@ -59,48 +59,40 @@ select to_days(20251201000000);
 (1 row)
 
 explain (costs off) select count(*) from t1 where OCCURRENCE_TIME BETWEEN '2025-12-01 00:00:00' AND '2025-12-01 23:59:59';
-                                                                                   QUERY PLAN                                                                                    
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1
-         ->  Partitioned Seq Scan on t1
-               Filter: (("OCCURRENCE_TIME" >= '2025-12-01 00:00:00'::timestamp without time zone) AND ("OCCURRENCE_TIME" <= '2025-12-01 23:59:59'::timestamp without time zone))
-               Selected Partitions:  1
-(6 rows)
+   ->  Partitioned Seq Scan on t1
+         Filter: (("OCCURRENCE_TIME" >= '2025-12-01 00:00:00'::timestamp without time zone) AND ("OCCURRENCE_TIME" <= '2025-12-01 23:59:59'::timestamp without time zone))
+         Selected Partitions:  1
+(4 rows)
 
 explain (costs off) select count(*) from t2 where OCCURRENCE_TIME BETWEEN '2025-12-01 00:00:00' AND '2025-12-01 23:59:59';
-                                                                                   QUERY PLAN                                                                                    
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1
-         ->  Partitioned Seq Scan on t2
-               Filter: (("OCCURRENCE_TIME" >= '2025-12-01 00:00:00'::timestamp without time zone) AND ("OCCURRENCE_TIME" <= '2025-12-01 23:59:59'::timestamp without time zone))
-               Selected Partitions:  2
-(6 rows)
+   ->  Partitioned Seq Scan on t2
+         Filter: (("OCCURRENCE_TIME" >= '2025-12-01 00:00:00'::timestamp without time zone) AND ("OCCURRENCE_TIME" <= '2025-12-01 23:59:59'::timestamp without time zone))
+         Selected Partitions:  2
+(4 rows)
 
 explain (costs off) select count(*) from t3 where OCCURRENCE_TIME < '2025-12-01 00:00:00';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1
-         ->  Partitioned Seq Scan on t3
-               Filter: ("OCCURRENCE_TIME" < '2025-12-01 00:00:00'::timestamp without time zone)
-               Selected Partitions:  1
-(6 rows)
+   ->  Partitioned Seq Scan on t3
+         Filter: ("OCCURRENCE_TIME" < '2025-12-01 00:00:00'::timestamp without time zone)
+         Selected Partitions:  1
+(4 rows)
 
 explain (costs off) select count(*) from t4 where OCCURRENCE_TIME < '2025-12-01 00:00:00';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1
-         ->  Partitioned Seq Scan on t4
-               Filter: ("OCCURRENCE_TIME" < '2025-12-01 00:00:00'::timestamp without time zone)
-               Selected Partitions:  1
-(6 rows)
+   ->  Partitioned Seq Scan on t4
+         Filter: ("OCCURRENCE_TIME" < '2025-12-01 00:00:00'::timestamp without time zone)
+         Selected Partitions:  1
+(4 rows)
 
 explain (costs off) select count(*) from t1 where OCCURRENCE_TIME is NULL;
            QUERY PLAN           
