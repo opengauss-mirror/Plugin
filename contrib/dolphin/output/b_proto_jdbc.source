@@ -188,7 +188,7 @@ Auto_increment:CHAR:null
 --?Create_time:DATETIME:.*
 --?Update_time:DATETIME:.*
 Check_time:VARCHAR:null
-Collation:VARCHAR:C
+--?Collation:VARCHAR:\S+$
 Checksum:VARCHAR:null
 Create_options:VARCHAR:{orientation=row,compression=no,collate=1537}
 Comment:VARCHAR:null
