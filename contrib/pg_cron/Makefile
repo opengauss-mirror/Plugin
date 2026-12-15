@@ -1,3 +1,7 @@
+# Use kernel configuration when this directory is copied into openGauss/contrib.
+ifneq ($(wildcard ../../src/Makefile.global),)
+include Makefile.kernel
+else
 # src/test/modules/pg_cron/Makefile
 
 EXTENSION = pg_cron
@@ -28,3 +32,5 @@ include $(PGXS)
 
 $(EXTENSION)--1.0.sql: $(EXTENSION).sql
 	cat $^ > $@
+
+endif # native openGauss source-tree build
