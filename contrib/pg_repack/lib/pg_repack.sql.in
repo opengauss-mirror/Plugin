@@ -261,7 +261,7 @@ BEGIN
                    SELECT 1 FROM pg_attribute
                     WHERE attrelid = indrelid
                       -- indkey is 0-based int2vector
-                      AND attnum = ANY(indkey[0:indnkeyatts - 1])
+                      AND attnum = ANY(indkey[0 : indnkeyatts - 1])
                       AND NOT attnotnull)
            ORDER BY indrelid, indisprimary DESC, indnatts, indkey) tmp
            GROUP BY indrelid;

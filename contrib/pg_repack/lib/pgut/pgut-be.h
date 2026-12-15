@@ -41,9 +41,9 @@ extern int no_such_variable
 
 #undef PG_FUNCTION_INFO_V1
 #define PG_FUNCTION_INFO_V1(funcname) \
-extern PGUT_EXPORT const Pg_finfo_record * CppConcat(pg_finfo_,funcname)(void); \
+extern PGUT_EXPORT const Pg_finfo_record * CppConcat(pg_finfo_, funcname)(void); \
 const Pg_finfo_record * \
-CppConcat(pg_finfo_,funcname) (void) \
+CppConcat(pg_finfo_, funcname) (void) \
 { \
 	static const Pg_finfo_record my_finfo = { 1 }; \
 	return &my_finfo; \

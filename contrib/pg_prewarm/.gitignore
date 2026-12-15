@@ -2,3 +2,8 @@
 /log/
 /results/
 /tmp_check/
+build-og/
+/pg_prewarm.so
+/pg_prewarm.o
+/libpg_prewarm.a
+__pycache__/

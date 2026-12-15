@@ -1,3 +1,7 @@
+# Use kernel configuration when this directory is copied into openGauss/contrib.
+ifneq ($(wildcard ../../src/Makefile.global),)
+include Makefile.kernel
+else
 #
 # pg_repack: Makefile
 #
@@ -7,6 +11,10 @@
 #
 
 PG_CONFIG ?= pg_config
+
+ifneq ($(shell $(PG_CONFIG) --version 2>/dev/null | sed -n '/openGauss/p'),)
+include Makefile.opengauss
+else
 EXTENSION = pg_repack
 
 .PHONY: dist/$(EXTENSION)-$(EXTVERSION).zip
@@ -51,3 +59,6 @@ dist:
 
 dist/$(EXTENSION)-$(EXTVERSION).zip:
 	git archive --format zip --prefix=$(EXTENSION)-$(EXTVERSION)/ --output $@ master
+endif
+
+endif # native openGauss source-tree build

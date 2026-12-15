@@ -29,12 +29,25 @@ termStringInfo(StringInfo str)
 static void
 appendStringInfoVA_s(StringInfo str, const char *fmt, va_list args)
 {
+#ifdef REPACK_OPENGAUSS
+	for (;;)
+	{
+		va_list copy;
+		va_copy(copy, args);
+		bool success = appendStringInfoVA(str, fmt, copy);
+		va_end(copy);
+		if (success)
+			break;
+		enlargeStringInfo(str, str->maxlen);
+	}
+#else
 	int needed;
 	while ((needed = appendStringInfoVA(str, fmt, args)) > 0)
 	{
 		/* Double the buffer size and try again. */
 		enlargeStringInfo(str, needed);
 	}
+#endif
 }
 
 /* simple execute */
@@ -89,7 +102,11 @@ execute_with_args(int expected, const char *src, int nargs, Oid argtypes[], Datu
 	for (i = 0; i < nargs; i++)
 		c_nulls[i] = (nulls[i] ? 'n' : ' ');
 
-	ret = SPI_execute_with_args(src, nargs, argtypes, values, c_nulls, false, 0);
+	ret = SPI_execute_with_args(src, nargs, argtypes, values, c_nulls, false, 0
+#ifdef REPACK_OPENGAUSS
+		, NULL
+#endif
+	);
 	if EXEC_FAILED(ret, expected)
 		elog(ERROR, "query failed: (sql=%s, code=%d, expected=%d)", src, ret, expected);
 }

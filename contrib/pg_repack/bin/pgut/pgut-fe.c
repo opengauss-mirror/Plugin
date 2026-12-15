@@ -7,9 +7,25 @@
  *-------------------------------------------------------------------------
  */
 
+#ifndef FRONTEND
 #define FRONTEND
+#endif
 #include "pgut-fe.h"
+#ifdef REPACK_OPENGAUSS
+#include <pwd.h>
+static const char *get_user_name_or_exit(const char *progname)
+{
+	struct passwd *pw = getpwuid(geteuid());
+	if (pw == NULL)
+	{
+		fprintf(stderr, "%s: cannot determine operating system user\n", progname);
+		exit(1);
+	}
+	return pgut_strdup(pw->pw_name);
+}
+#else
 #include "common/username.h"
+#endif
 
 #ifdef HAVE_GETOPT_H
 #include <getopt.h>
@@ -28,8 +44,12 @@ PGconn	   *connection = NULL;
 PGconn     *conn2      = NULL;
 
 worker_conns workers   = {
+#ifdef REPACK_OPENGAUSS
+	0, 0, NULL
+#else
 	.num_workers     = 0,
 	.conns           = NULL
+#endif
 };
 
 
@@ -290,26 +310,26 @@ pgut_setopt(pgut_option *opt, const char *optarg, pgut_optsrc src)
 				((pgut_optfn) opt->var)(opt, optarg);
 				return;
 			case 'i':
-				if (parse_int32(optarg, opt->var))
+				if (parse_int32(optarg, (int32 *) opt->var))
 					return;
 				message = "a 32bit signed integer";
 				break;
 			case 'l':
 				message = "a List";
-				simple_string_list_append(opt->var, optarg);
+				simple_string_list_append((SimpleStringList *) opt->var, optarg);
 				return;
 			case 'u':
-				if (parse_uint32(optarg, opt->var))
+				if (parse_uint32(optarg, (uint32 *) opt->var))
 					return;
 				message = "a 32bit unsigned integer";
 				break;
 			case 'I':
-				if (parse_int64(optarg, opt->var))
+				if (parse_int64(optarg, (int64 *) opt->var))
 					return;
 				message = "a 64bit signed integer";
 				break;
 			case 'U':
-				if (parse_uint64(optarg, opt->var))
+				if (parse_uint64(optarg, (uint64 *) opt->var))
 					return;
 				message = "a 64bit unsigned integer";
 				break;
@@ -319,7 +339,7 @@ pgut_setopt(pgut_option *opt, const char *optarg, pgut_optsrc src)
 				*(char **) opt->var = pgut_strdup(optarg);
 				return;
 			case 't':
-				if (parse_time(optarg, opt->var))
+				if (parse_time(optarg, (time_t *) opt->var))
 					return;
 				message = "a time";
 				break;
@@ -593,7 +613,7 @@ set_elevel(pgut_option *opt, const char *arg)
 static pgut_option default_options[] =
 {
 	{ 'b', 'e', "echo"			, &pgut_echo },
-	{ 'f', 'E', "elevel"		, set_elevel },
+	{ 'f', 'E', "elevel"		, (void *) set_elevel },
 	{ 's', 'd', "dbname"		, &dbname },
 	{ 's', 'h', "host"			, &host },
 	{ 's', 'p', "port"			, &port },
@@ -679,7 +699,7 @@ longopts_to_optstring(const struct option opts[])
 	char   *s;
 
 	for (len = 0; opts[len].name; len++) { }
-	result = pgut_malloc(len * 2 + 1);
+	result = (char *) pgut_malloc(len * 2 + 1);
 
 	s = result;
 	for (len = 0; opts[len].name; len++)

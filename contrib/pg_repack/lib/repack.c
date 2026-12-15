@@ -57,7 +57,17 @@
 #include "pgut/pgut-spi.h"
 #include "pgut/pgut-be.h"
 
+#ifdef REPACK_OPENGAUSS
+#include "access/htup.h"
+#include "access/heapam.h"
+#include "knl/knl_variable.h"
+#include "storage/lock/lock.h"
+#include "catalog/catalog.h"
+#include "catalog/index.h"
+#include "catalog/pg_am.h"
+#else
 #include "access/htup_details.h"
+#endif
 
 /* builtins.h was reorganized for 9.5, so now we need this header */
 #if PG_VERSION_NUM >= 90500
@@ -66,6 +76,9 @@
 
 PG_MODULE_MAGIC;
 
+#ifdef REPACK_OPENGAUSS
+extern "C" {
+#endif
 extern Datum PGUT_EXPORT repack_version(PG_FUNCTION_ARGS);
 extern Datum PGUT_EXPORT repack_trigger(PG_FUNCTION_ARGS);
 extern Datum PGUT_EXPORT repack_apply(PG_FUNCTION_ARGS);
@@ -76,6 +89,10 @@ extern Datum PGUT_EXPORT repack_drop(PG_FUNCTION_ARGS);
 extern Datum PGUT_EXPORT repack_disable_autovacuum(PG_FUNCTION_ARGS);
 extern Datum PGUT_EXPORT repack_index_swap(PG_FUNCTION_ARGS);
 extern Datum PGUT_EXPORT repack_get_table_and_inheritors(PG_FUNCTION_ARGS);
+#ifdef REPACK_OPENGAUSS
+extern Datum repack_check_table(PG_FUNCTION_ARGS);
+}
+#endif
 
 PG_FUNCTION_INFO_V1(repack_version);
 PG_FUNCTION_INFO_V1(repack_trigger);
@@ -87,6 +104,52 @@ PG_FUNCTION_INFO_V1(repack_drop);
 PG_FUNCTION_INFO_V1(repack_disable_autovacuum);
 PG_FUNCTION_INFO_V1(repack_index_swap);
 PG_FUNCTION_INFO_V1(repack_get_table_and_inheritors);
+#ifdef REPACK_OPENGAUSS
+PG_FUNCTION_INFO_V1(repack_check_table);
+
+/* Keep storage formats with different file/tuple semantics out of this port. */
+static void
+check_repack_relation(Oid oid)
+{
+	Relation rel = relation_open(oid, AccessShareLock);
+	StdRdOptions *opts = (StdRdOptions *) rel->rd_options;
+	if (IsSystemRelation(rel) || !RelationIsRelation(rel) ||
+		!RelationIsRowFormat(rel) || !RelationIsAstoreFormat(rel) ||
+		!RelationIsNonpartitioned(rel) || RelationIsSegmentTable(rel) ||
+		rel->rd_rel->relpersistence != RELPERSISTENCE_PERMANENT ||
+		rel->rd_rel->relhasoids || rel->rd_rel->relcmprs > REL_CMPRS_PAGE_PLAIN ||
+		rel->rd_rel->relhassubclass || rel->rd_mlogoid != InvalidOid ||
+		RelationIsInternal(rel) || RelationisEncryptEnable(rel) ||
+		IsLedgerNameSpace(RelationGetNamespace(rel)) ||
+		(opts && (opts->hasuids || opts->compress.compressType != COMPRESS_TYPE_NONE)))
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			errmsg("pg_repack supports only ordinary permanent, nonpartitioned Astore heap tables"),
+			errdetail("OIDs, UIDs, encryption, ledger, compression, inheritance parents and materialized-view logs are not supported.")));
+	List *indexes = RelationGetIndexList(rel);
+	ListCell *cell;
+	foreach(cell, indexes)
+	{
+		Relation idx = index_open(lfirst_oid(cell), AccessShareLock);
+		if (idx->rd_rel->relam != BTREE_AM_OID || RelationIsSegmentTable(idx) ||
+			IndexRelationGetNumberOfAttributes(idx) != IndexRelationGetNumberOfKeyAttributes(idx))
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				errmsg("pg_repack currently supports only ordinary btree indexes without INCLUDE columns")));
+		index_close(idx, AccessShareLock);
+	}
+	list_free(indexes);
+	relation_close(rel, AccessShareLock);
+}
+
+Datum
+repack_check_table(PG_FUNCTION_ARGS)
+{
+	if (!superuser())
+		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			errmsg("pg_repack requires an administrator")));
+	check_repack_relation(PG_GETARG_OID(0));
+	PG_RETURN_VOID();
+}
+#endif
 
 static void	repack_init(void);
 static SPIPlanPtr repack_prepare(const char *src, int nargs, Oid *argtypes);
@@ -122,7 +185,9 @@ must_be_owner(Oid relId)
 /* The API of RenameRelationInternal() was changed in 9.2.
  * Use the RENAME_REL macro for compatibility across versions.
  */
-#if PG_VERSION_NUM < 120000
+#ifdef REPACK_OPENGAUSS
+#define RENAME_REL(relid, newrelname) RenameRelationInternal(relid, newrelname)
+#elif PG_VERSION_NUM < 120000
 #define RENAME_REL(relid, newrelname) RenameRelationInternal(relid, newrelname, true);
 #else
 #define RENAME_REL(relid, newrelname) RenameRelationInternal(relid, newrelname, true, false);
@@ -740,7 +805,9 @@ repack_get_order_by(PG_FUNCTION_ARGS)
 				if (indexRel == NULL)
 					indexRel = index_open(index, NoLock);
 
-#if PG_VERSION_NUM >= 110000
+#ifdef REPACK_OPENGAUSS
+				opcintype = RelationGetDescr(indexRel)->attrs[nattr].atttypid;
+#elif PG_VERSION_NUM >= 110000
 				opcintype = TupleDescAttr(RelationGetDescr(indexRel), nattr)->atttypid;
 #else
 				opcintype = RelationGetDescr(indexRel)->attrs[nattr]->atttypid;
@@ -864,6 +931,9 @@ repack_swap(PG_FUNCTION_ARGS)
 
 	/* authority check */
 	must_be_owner(oid);
+#ifdef REPACK_OPENGAUSS
+	check_repack_relation(oid);
+#endif
 
 	/* connect to SPI manager */
 	repack_init();
@@ -929,6 +999,11 @@ repack_swap(PG_FUNCTION_ARGS)
 #endif
 
 	/* swap tables. */
+#ifdef REPACK_OPENGAUSS
+	LockRelationOid(oid, AccessExclusiveLock);
+	LockRelationOid(oid2, AccessExclusiveLock);
+	check_repack_relation(oid2);
+#endif
 	swap_heap_or_index_files(oid, oid2);
 	CommandCounterIncrement();
 
@@ -1252,11 +1327,42 @@ swap_heap_or_index_files(Oid r1, Oid r2)
 	relform1->reltoastrelid = relform2->reltoastrelid;
 	relform2->reltoastrelid = swaptemp;
 
+#ifdef REPACK_OPENGAUSS
+	swaptemp = relform1->reltoastidxid;
+	relform1->reltoastidxid = relform2->reltoastidxid;
+	relform2->reltoastidxid = swaptemp;
+#endif
+
 	/*
 	 * Swap relfrozenxid and relminmxid, as they must be consistent with the data
 	 */
 	if (relform1->relkind != RELKIND_INDEX)
 	{
+#ifdef REPACK_OPENGAUSS
+		/* openGauss stores its 64-bit horizons after variable-length fields. */
+		Datum values1[Natts_pg_class] = {0}, values2[Natts_pg_class] = {0};
+		bool nulls1[Natts_pg_class] = {false}, nulls2[Natts_pg_class] = {false};
+		bool replace[Natts_pg_class] = {false};
+		int attrs[] = {Anum_pg_class_relfrozenxid64, Anum_pg_class_relminmxid};
+		for (unsigned i = 0; i < lengthof(attrs); i++)
+		{
+			int att = attrs[i];
+			values1[att - 1] = heap_getattr(reltup2, att, RelationGetDescr(relRelation), &nulls1[att - 1]);
+			values2[att - 1] = heap_getattr(reltup1, att, RelationGetDescr(relRelation), &nulls2[att - 1]);
+			replace[att - 1] = true;
+		}
+		ShortTransactionId oldxid = relform1->relfrozenxid;
+		relform1->relfrozenxid = relform2->relfrozenxid;
+		relform2->relfrozenxid = oldxid;
+		HeapTuple t1 = heap_modify_tuple(reltup1, RelationGetDescr(relRelation), values1, nulls1, replace);
+		HeapTuple t2 = heap_modify_tuple(reltup2, RelationGetDescr(relRelation), values2, nulls2, replace);
+		heap_freetuple(reltup1);
+		heap_freetuple(reltup2);
+		reltup1 = t1;
+		reltup2 = t2;
+		relform1 = (Form_pg_class) GETSTRUCT(reltup1);
+		relform2 = (Form_pg_class) GETSTRUCT(reltup2);
+#else
 		TransactionId frozenxid;
 		MultiXactId	minmxid;
 	
@@ -1267,12 +1373,18 @@ swap_heap_or_index_files(Oid r1, Oid r2)
 		minmxid = relform1->relminmxid;
 		relform1->relminmxid = relform2->relminmxid;
 		relform2->relminmxid = minmxid;
+#endif
 	}
 
 	/* swap size statistics too, since new rel has freshly-updated stats */
 	{
+#ifdef REPACK_OPENGAUSS
+		float8		swap_pages;
+		float8		swap_tuples;
+#else
 		int32		swap_pages;
 		float4		swap_tuples;
+#endif
 		int32		swap_allvisible;
 
 		swap_pages = relform1->relpages;
@@ -1418,6 +1530,9 @@ repack_index_swap(PG_FUNCTION_ARGS)
 
 	/* authority check */
 	must_be_owner(orig_idx_oid);
+#ifdef REPACK_OPENGAUSS
+	check_repack_relation(IndexGetRelation(orig_idx_oid, false));
+#endif
 
 	/* connect to SPI manager */
 	repack_init();
@@ -1437,6 +1552,10 @@ repack_index_swap(PG_FUNCTION_ARGS)
 	desc = tuptable->tupdesc;
 	tuple = tuptable->vals[0];
 	repacked_idx_oid = getoid(tuple, desc, 1);
+#ifdef REPACK_OPENGAUSS
+	LockRelationOid(orig_idx_oid, AccessExclusiveLock);
+	LockRelationOid(repacked_idx_oid, AccessExclusiveLock);
+#endif
 	swap_heap_or_index_files(orig_idx_oid, repacked_idx_oid);
 	SPI_finish();
 	PG_RETURN_VOID();
@@ -1476,7 +1595,7 @@ repack_get_table_and_inheritors(PG_FUNCTION_ARGS)
 	if (relations_array_size == 0)
 		PG_RETURN_ARRAYTYPE_P(construct_empty_array(OIDOID));
 
-	relations_array = palloc(relations_array_size * sizeof(Datum));
+	relations_array = (Datum *) palloc(relations_array_size * sizeof(Datum));
 
 	i = 0;
 	foreach (lc, relations)
