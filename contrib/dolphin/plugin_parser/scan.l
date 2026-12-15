@@ -69,13 +69,9 @@ const uint16 ScanKeywordTokens[] = {
  */
 #define YYSTYPE core_YYSTYPE
 
-/*
- * define core_yylex for flex >= 2.6
- */
-#if FLEX_MAJOR_VERSION >= 2 && FLEX_MINOR_VERSION >= 6
-#define YY_DECL int core_yylex \
-               (YYSTYPE * yylval_param, YYLTYPE * yylloc_param , yyscan_t yyscanner)
-#endif
+/* Keep the generated lexer internal so core_yylex can track emitted tokens. */
+#define YY_DECL static int core_yylex_internal \
+               (YYSTYPE * yylval_param, YYLTYPE * yylloc_param, yyscan_t yyscanner, int *keyword_index)
 
 #undef _
 #define _(str) ((!u_sess->attr.attr_common.enable_nls) || in_error_recursion_trouble())?str:gettext(str)
@@ -146,6 +142,46 @@ extern void core_yyset_column(int column_no, yyscan_t yyscanner);
 static void interceptReal(char* str, core_yyscan_t yyscanner);
 static char* CopyIdentifier(const char* ident, int len, bool warn);
 #endif
+
+enum ColonGroup {
+	COLON_NO_GROUP,
+	COLON_PARENS,
+	COLON_OPERATOR,
+	COLON_ARRAY,
+	COLON_SUBSCRIPT,
+	COLON_SLICE_UPPER,
+	COLON_JSON_KEY,
+	COLON_JSON_VALUE
+};
+
+/* These lexer-only markers cannot collide with a grammar token. */
+enum ColonPreviousToken {
+	COLON_PREV_JSON_OBJECT = -1,
+	COLON_PREV_AT_TIME = -2,
+	COLON_PREV_INFIX_NOT = -3
+};
+
+static inline int
+current_colon_group(const core_yy_extra_type *extra)
+{
+	return extra->colon_groups == NIL ? COLON_NO_GROUP : linitial_int(extra->colon_groups);
+}
+
+static inline bool
+is_colon_separator(const core_yy_extra_type *extra)
+{
+	int group = current_colon_group(extra);
+	if (group == COLON_SUBSCRIPT)
+	{
+		/*
+		 * A leading colon starts a slice, even in the compact [:bound + 1]
+		 * form. Parenthesize a leading named bind to index with it instead:
+		 * [(:idx + 1)]. ARRAY constructor elements are not subscripts.
+		 */
+		return extra->colon_after_expr || (!extra->isPlpgsqlKeyWord && extra->colon_prev_token == '[');
+	}
+	return group == COLON_JSON_KEY && extra->colon_after_expr;
+}
 %}
 
 %option reentrant
@@ -1322,10 +1358,18 @@ other			.
 #endif
 				}
 {newArray}		{
-					yyless(1);
 					SET_YYLLOC();
 					yyextra->is_hint_str = false;
-					return yytext[0];
+					int group = current_colon_group(yyextra);
+					if (!yyextra->isPlpgsqlKeyWord && group != COLON_NO_GROUP && !is_colon_separator(yyextra))
+					{
+						/* Leave the closing bracket for the next scan. */
+						yyless(strcspn(yytext, " \t\n\r\f]"));
+						yylval->ival = getDynaParamSeq(yytext + 1, false, true, yyscanner);
+						return PARAM;
+					}
+					yyless(1);
+					return ':';
 				}
 {param}			{
 					SET_YYLLOC();
@@ -1342,6 +1386,13 @@ other			.
 					 */
 					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT && yyextra->in_slash_proc_body &&
 						pg_strcasecmp(yytext, ":begin") == 0) {
+						yyless(1);
+						yyextra->is_hint_str = false;
+						return ':';
+					}
+					/* Rescan the value without first registering it as a parameter. */
+					if (is_colon_separator(yyextra))
+					{
 						yyless(1);
 						yyextra->is_hint_str = false;
 						return ':';
@@ -1485,7 +1536,7 @@ other			.
 						(u_sess->attr.attr_common.enable_set_variable_b_format || ENABLE_SET_VARIABLES)) {
 						char		   *set_ident;
 						SET_YYLLOC();
- 
+
 						/*
 						* No.  Convert the identifier to lower case, and truncate
 						* if necessary.
@@ -1542,7 +1593,8 @@ other			.
 #else
 						yylval->keyword = GetScanKeyword(kwnum, yyextra->keywordlist);
 #endif
-                        uint16 token = yyextra->keyword_tokens[kwnum];
+						*keyword_index = kwnum;
+						uint16 token = yyextra->keyword_tokens[kwnum];
 
 						/* Find the CREATE PROCEDURE syntax and set dolqstart. */
 						if (token == CREATE)
@@ -1670,6 +1722,112 @@ other			.
 #undef yyleng
 #define yyleng  (((struct yyguts_t *) yyscanner)->yyleng_r)
 
+
+/*
+ * Track returned tokens, not bytes, so comments, literals and parser
+ * lookahead don't affect grouping. This recognizes operand boundaries for
+ * colon disambiguation; the parser still validates the expressions.
+ */
+static bool
+ends_colon_expr(int token, int prev_token, int keyword_index, const core_yy_extra_type *extra)
+{
+	switch (token)
+	{
+		case IDENT:
+		case ICONST:
+		case FCONST:
+		case SCONST:
+		case BCONST:
+		case XCONST:
+		case PARAM:
+		case ')':
+		case ']':
+			return true;
+		default:
+			break;
+	}
+
+	/* PL/pgSQL uses a different keyword token numbering. */
+	if (extra->isPlpgsqlKeyWord)
+		return false;
+
+	if (token == SET_USER_IDENT || token == SET_IDENT || token == VCONST || token == FCONST_F || token == FCONST_D)
+		return true;
+
+	if ((token == BETWEEN && (extra->colon_after_expr || prev_token == COLON_PREV_INFIX_NOT)) ||
+		(token == ZONE && prev_token == COLON_PREV_AT_TIME) ||
+		(token == ESCAPE && extra->colon_after_expr))
+		return false;
+
+	if (token == END_P || token == NULL_P || token == TRUE_P || token == FALSE_P ||
+		token == NOTNULL || token == CURRENT_CATALOG || token == CURRENT_DATE ||
+		token == CURRENT_ROLE || token == CURRENT_SCHEMA || token == CURRENT_TIME ||
+		token == CURRENT_TIMESTAMP || token == CURRENT_USER || token == LOCALTIME ||
+		token == LOCALTIMESTAMP || token == SESSION_USER)
+		return true;
+
+	/* Dolphin keyword aliases can share a token. Use the scanned spelling's category. */
+	if (keyword_index < 0)
+		return false;
+	int category = ScanKeywordCategories[keyword_index];
+	return category == UNRESERVED_KEYWORD || category == COL_NAME_KEYWORD;
+}
+
+int
+core_yylex(core_YYSTYPE *lvalp, YYLTYPE *llocp, core_yyscan_t yyscanner)
+{
+	int keyword_index = -1;
+	int token = core_yylex_internal(lvalp, llocp, yyscanner, &keyword_index);
+	List *&groups = yyextra->colon_groups;
+	int group = current_colon_group(yyextra);
+	int prev_token = yyextra->colon_prev_token;
+	bool after_expr = yyextra->colon_after_expr;
+	bool sql_keywords = !yyextra->isPlpgsqlKeyWord;
+
+	if (token == '[')
+	{
+		/* Bare nested brackets at an ARRAY element boundary are constructors too. */
+		bool constructor = (sql_keywords && prev_token == ARRAY) ||
+			(group == COLON_ARRAY && (prev_token == '[' || prev_token == ','));
+		groups = lcons_int(constructor ? COLON_ARRAY : COLON_SUBSCRIPT, groups);
+	}
+	else if (token == '(' && (groups != NIL || prev_token == COLON_PREV_JSON_OBJECT))
+	{
+		int next_group = COLON_PARENS;
+		if (prev_token == COLON_PREV_JSON_OBJECT)
+			next_group = COLON_JSON_KEY;
+		else if (sql_keywords && prev_token == OPERATOR)
+			next_group = COLON_OPERATOR;
+		groups = lcons_int(next_group, groups);
+	}
+	else if ((token == ']' && (group == COLON_ARRAY || group == COLON_SUBSCRIPT || group == COLON_SLICE_UPPER)) ||
+			 (token == ')' && (group == COLON_PARENS || group == COLON_OPERATOR ||
+								group == COLON_JSON_KEY || group == COLON_JSON_VALUE)))
+		groups = list_delete_first(groups);
+	else if (group == COLON_SUBSCRIPT && (token == ':' || token == ','))
+		linitial_int(groups) = COLON_SLICE_UPPER;
+	else if (group == COLON_JSON_KEY && token == ':')
+		linitial_int(groups) = COLON_JSON_VALUE;
+	else if (group == COLON_JSON_VALUE && token == ',')
+		linitial_int(groups) = COLON_JSON_KEY;
+
+	/* OPERATOR(schema.+) ends with ')' but still expects an operand. */
+	yyextra->colon_after_expr = groups != NIL && !(token == ')' && group == COLON_OPERATOR) &&
+		ends_colon_expr(token, prev_token, keyword_index, yyextra);
+
+	if (sql_keywords && token == DB_B_JSOBJ && prev_token != '.')
+		yyextra->colon_prev_token = COLON_PREV_JSON_OBJECT;
+	else if (groups != NIL && sql_keywords && token == TIME && prev_token == AT)
+		yyextra->colon_prev_token = COLON_PREV_AT_TIME;
+	else if (groups != NIL && sql_keywords && token == NOT && after_expr)
+		yyextra->colon_prev_token = COLON_PREV_INFIX_NOT;
+	else if (sql_keywords && token == ARRAY && prev_token == '.')
+		yyextra->colon_prev_token = IDENT; /* A field name, not an ARRAY prefix. */
+	else
+		yyextra->colon_prev_token = token;
+
+	return token;
+}
 
 /*
  * scanner_errposition
@@ -1813,6 +1971,9 @@ scanner_init(const char *str,
 	yyext->dolqstart = NULL;
 	yyext->is_hint_str = false;
 	yyext->parameter_list = NIL;
+	yyext->colon_groups = NIL;
+	yyext->colon_prev_token = 0;
+	yyext->colon_after_expr = false;
 	yyext->include_ora_comment = false;
 	yyext->func_param_begin = 0;
 	yyext->func_param_end = 0;
@@ -1896,6 +2057,8 @@ scanner_finish(core_yyscan_t yyscanner)
 		FREE_POINTER(yyextra->scanbuf);
 	if (yyextra->literalalloc >= 8192)
 		FREE_POINTER(yyextra->literalbuf);
+	if (yyextra->colon_groups != NIL)
+		list_free(yyextra->colon_groups);
 	if (yyextra->parameter_list)
 	{
 		list_free_deep(yyextra->parameter_list);

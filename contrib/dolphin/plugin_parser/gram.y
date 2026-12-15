@@ -987,12 +987,12 @@ static List* PreHandleTymod(List* origin);
 %type <node>	columnDef columnOptions columnDefForTableElement
 %type <defelt>	def_elem tsconf_def_elem reloption_elem tblspc_option_elem old_aggr_elem cfoption_elem
 %type <node>	def_arg columnElem where_clause where_or_current_clause start_with_expr connect_by_expr
-                                a_expr a_expr_without_interval a_expr_without_sconst b_expr c_expr c_expr_noparen c_expr_without_sconst AexprConst AexprConst_without_Sconst indirection_el case_sensitive_indirection_el siblings_clause
+                                a_expr a_expr_without_interval a_expr_without_sconst b_expr c_expr c_expr_noparen c_expr_without_sconst AexprConst AexprConst_without_Sconst indirection_el case_sensitive_indirection_el opt_slice_bound siblings_clause
                                 columnref in_expr in_sum_expr start_with_clause having_clause func_table array_expr xmltable set_ident_expr set_expr set_expr_extension
 				ExclusionWhereClause fulltext_match_params func_table_with_table default_on_err_expr
 %type <boolean> opt_ordinality
 %type <list>	ExclusionConstraintList ExclusionConstraintElem
-%type <list>	func_arg_list
+%type <list>	func_arg_list json_object_pairs json_object_pair
 %type <node>	func_arg_expr on_error_clause opt_on_error_clause
 %type <list>	row explicit_row implicit_row type_list array_expr_list
 %type <node>	case_expr case_arg when_clause case_default
@@ -38911,6 +38911,16 @@ func_expr_common_subexpr:
 					n->call_func = false;
 					$$ = (Node *)n;
 				}
+			| DB_B_JSOBJ '(' json_object_pairs ')'
+				{
+					/* Only the colon form uses the SQL/JSON builder. */
+					FuncCall *n = makeNode(FuncCall);
+					n->funcname = SystemFuncName("json_build_object");
+					n->colname = pstrdup("json_object");
+					n->args = $3;
+					n->location = @1;
+					$$ = (Node *) n;
+				}
 			| DB_B_JSOBJ '(' func_arg_list ')'
 				{
 					FuncCall *n = makeNode(FuncCall);
@@ -40234,6 +40244,19 @@ expr_list:	a_expr %prec higher_than_rotate
 				}
 		;
 
+/* SQL/JSON object pairs are passed to the builder as alternating arguments. */
+json_object_pairs:
+			json_object_pair
+					{ $$ = $1; }
+			| json_object_pairs ',' json_object_pair
+					{ $$ = list_concat($1, $3); }
+		;
+
+json_object_pair:
+			a_expr ':' a_expr
+					{ $$ = list_make2($1, $3); }
+		;
+
 /* function arguments can have names */
 func_arg_list:  func_arg_expr
 				{
@@ -40728,9 +40751,10 @@ indirection_el:
 					ai->uidx = $2;
 					$$ = (Node *) ai;
 				}
-			| '[' a_expr ':' a_expr ']'
+			| '[' opt_slice_bound ':' opt_slice_bound ']'
 				{
 					A_Indices *ai = makeNode(A_Indices);
+					ai->is_slice = ($2 == NULL || $4 == NULL);
 					ai->lidx = $2;
 					ai->uidx = $4;
 					$$ = (Node *) ai;
@@ -40742,6 +40766,11 @@ indirection_el:
 					ai->uidx = $4;
 					$$ = (Node *) ai;
 				}
+		;
+
+opt_slice_bound:
+			a_expr					{ $$ = $1; }
+			| /* EMPTY */			{ $$ = NULL; }
 		;
 
 indirection:
@@ -40769,9 +40798,10 @@ case_sensitive_indirection_el:
 					ai->uidx = $2;
 					$$ = (Node *) ai;
 				}
-			| '[' a_expr ':' a_expr ']'
+			| '[' opt_slice_bound ':' opt_slice_bound ']'
 				{
 					A_Indices *ai = makeNode(A_Indices);
+					ai->is_slice = ($2 == NULL || $4 == NULL);
 					ai->lidx = $2;
 					ai->uidx = $4;
 					$$ = (Node *) ai;
@@ -40817,9 +40847,10 @@ dolphin_indirection_el:
 					ai->uidx = $2;
 					$$ = MakeDolphinStringByNode((Node *) ai, false);
 				}
-			| '[' a_expr ':' a_expr ']'
+			| '[' opt_slice_bound ':' opt_slice_bound ']'
 				{
 					A_Indices *ai = makeNode(A_Indices);
+					ai->is_slice = ($2 == NULL || $4 == NULL);
 					ai->lidx = $2;
 					ai->uidx = $4;
 					$$ = MakeDolphinStringByNode((Node *) ai, false);
