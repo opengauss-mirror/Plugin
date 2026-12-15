@@ -45,12 +45,31 @@
 #define atooid(x) ((Oid) strtoul((x), NULL, 10))
 #endif
 
-extern bool isExplain;
+/* Logical-session state survives reassignment to a different pool worker. */
+typedef struct HypoSessionState
+{
+    bool explaining;
+    bool enabled;
+    bool realOids;
+    bool wrapped;
+    bool coreEnabled;
+    Oid lastOid;
+    Oid minOid;
+    Oid extensionOid;
+    MemoryContext memory;
+    List *indexes;
+    List *hidden;
+    void *previousUtility;
+} HypoSessionState;
 
-/* GUC for enabling / disabling hypopg during EXPLAIN */
-extern bool hypo_is_enabled;
-extern MemoryContext HypoMemoryContext;
+extern HypoSessionState *hypo_session_state(void);
+#define isExplain (hypo_session_state()->explaining)
+#define hypo_is_enabled (hypo_session_state()->enabled)
+#define HypoMemoryContext (hypo_session_state()->memory)
+#define hypoIndexes (hypo_session_state()->indexes)
+#define hypoHiddenIndexes (hypo_session_state()->hidden)
 
+void        hypo_ensure_extension(void);
 Oid			hypo_getNewOid(Oid relid);
 void		hypo_reset_fake_oids(void);
 

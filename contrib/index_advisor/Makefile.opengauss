@@ -1,0 +1,14 @@
+# Pure SQL extension. Install hypopg 1.4.1 before CREATE EXTENSION.
+PG_CONFIG ?= pg_config
+OG_TEST_DIR ?=
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+.PHONY: all install clean installcheck
+all:
+	@echo "index_advisor is a SQL extension; no shared library is built."
+install:
+	install -d $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 644 index_advisor.control index_advisor--0.2.0.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+clean:
+installcheck:
+	@test -n "$(strip $(OG_TEST_DIR))" || { echo "Set OG_TEST_DIR to the external hypopg/index_advisor test suite directory"; exit 1; }
+	python3 "$(OG_TEST_DIR)/opengauss_check.py"

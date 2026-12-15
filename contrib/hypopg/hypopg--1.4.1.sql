@@ -11,7 +11,7 @@ SET LOCAL client_encoding = 'UTF8';
 CREATE FUNCTION hypopg_reset_index()
     RETURNS void
     LANGUAGE C VOLATILE COST 100
-AS '$libdir/hypopg', 'hypopg_reset_index';
+AS '$libdir/hypopg', 'og_hypopg_reset_index';
 
 CREATE FUNCTION hypopg_reset()
     RETURNS void
@@ -22,20 +22,20 @@ CREATE FUNCTION
 hypopg_create_index(IN sql_order text, OUT indexrelid oid, OUT indexname text)
     RETURNS SETOF record
     LANGUAGE C STRICT VOLATILE COST 100
-AS '$libdir/hypopg', 'hypopg_create_index';
+AS '$libdir/hypopg', 'og_hypopg_create_index';
 
 CREATE FUNCTION
 hypopg_drop_index(IN indexid oid)
     RETURNS bool
     LANGUAGE C STRICT VOLATILE COST 100
-AS '$libdir/hypopg', 'hypopg_drop_index';
+AS '$libdir/hypopg', 'og_hypopg_drop_index';
 
 CREATE FUNCTION hypopg(OUT indexname text, OUT indexrelid oid,
                        OUT indrelid oid, OUT innatts integer,
                        OUT indisunique boolean, OUT indkey int2vector,
                        OUT indcollation oidvector, OUT indclass oidvector,
-                       OUT indoption oidvector, OUT indexprs pg_node_tree,
-                       OUT indpred pg_node_tree, OUT amid oid)
+                       OUT indoption oidvector, OUT indexprs text,
+                       OUT indpred text, OUT amid oid)
     RETURNS SETOF record
     LANGUAGE c COST 100
 AS '$libdir/hypopg', 'hypopg';
@@ -103,3 +103,8 @@ AS
     FROM hypopg_hidden_indexes() hi
         JOIN hypopg_list_indexes hl on hl.indexrelid = hi.indexid
     ORDER BY index_name;
+
+-- SQL parser guard for the dependent index_advisor extension.
+CREATE FUNCTION hypopg_check_query(text) RETURNS text
+LANGUAGE C STRICT VOLATILE
+AS '$libdir/hypopg', 'og_hypopg_check_query';

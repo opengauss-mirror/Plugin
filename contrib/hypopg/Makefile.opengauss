@@ -1,0 +1,42 @@
+# Build against a matching openGauss SDK and kernel configuration.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+OG_TEST_DIR ?=
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+MODULE := hypopg
+# knl_session layout depends on build features (for example USE_SPQ).
+# Use the matching kernel build definitions, or supply them explicitly.
+OG_DEFINES_FILE ?= $(OG_SOURCE)/tmp_build/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to the matching kernel CXX_DEFINES; cannot safely guess session ABI)
+endif
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv -Wno-write-strings \
+ $(OG_KERNEL_DEFINES) \
+ -DHYPOPG_OPENGAUSS -I. \
+ -I$(OG_INCLUDEDIR) -I$(OG_SOURCE)/src/include
+OBJS := $(addprefix $(OG_BUILD)/,hypopg.o hypopg_index.o hypopg_import.o hypopg_import_index.o)
+.PHONY: all install clean installcheck
+all: $(OG_BUILD)/hypopg.so
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/%.o: %.c $(wildcard include/*.h) | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/hypopg_import.o: import/hypopg_import.c $(wildcard include/*.h) | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/hypopg_import_index.o: import/hypopg_import_index.c $(wildcard include/*.h) | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/hypopg.so: $(OBJS)
+	$(CXX) $(LDFLAGS) -shared -o $@ $^
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/hypopg.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 hypopg.control hypopg--1.4.1.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+installcheck:
+	@test -n "$(strip $(OG_TEST_DIR))" || { echo "Set OG_TEST_DIR to the external openGauss test suite directory"; exit 1; }
+	python3 "$(OG_TEST_DIR)/opengauss_check.py"
+clean:
+	rm -rf $(OG_BUILD)
