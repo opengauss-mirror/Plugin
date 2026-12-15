@@ -1,0 +1,105 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pg-version: ['12', '13', '14', '15', '16', '17', '18']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.5.1
+
+      - name: Use Cachix Cache
+        uses: cachix/cachix-action@v16
+        with:
+          name: nxpg
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Build
+        run: nix-shell --run "xpg -v ${{ matrix.pg-version }} build"
+
+      - name: Run tests
+        run: nix-shell --run "xpg -v ${{ matrix.pg-version }} test"
+
+  test-on-macos:
+    runs-on: macos-15
+    strategy:
+      matrix:
+        pg-version: ['17']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.5.1
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable # needed to solve a bash error on CI
+
+      - name: Use Cachix Cache
+        uses: cachix/cachix-action@v16
+        with:
+          name: nxpg
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Build
+        run: nix-shell --run "xpg -v ${{ matrix.pg-version }} build"
+
+      - name: Run tests
+        run: nix-shell --run "xpg -v ${{ matrix.pg-version }} test"
+
+  loadtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.5.1
+
+      - name: Use Cachix Cache
+        uses: cachix/cachix-action@v16
+        with:
+          name: nxpg
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Build
+        run: nix-shell --run "xpg build"
+
+      - name: Run load test
+        run: |
+          nix-shell --run "net-loadtest"
+          cat psrecord.md >> "$GITHUB_STEP_SUMMARY"
+
+  coverage:
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        pg-version: ['17']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.5.1
+
+      - name: Use Cachix Cache
+        uses: cachix/cachix-action@v16
+        with:
+          name: nxpg
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Coverage
+        run: nix-shell --run "xpg -v ${{ matrix.pg-version }} coverage"
+
+      - name: Send coverage to Coveralls
+        uses: coverallsapp/github-action@v2.3.6
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          files: ./build-${{ matrix.pg-version }}/coverage.info

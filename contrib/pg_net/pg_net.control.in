@@ -1,0 +1,3 @@
+comment = 'Async HTTP'
+default_version = '@EXTVERSION@'
+relocatable = false
