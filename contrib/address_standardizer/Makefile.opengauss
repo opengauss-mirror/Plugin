@@ -1,0 +1,42 @@
+# Build the standalone PostGIS address extensions against the target openGauss SDK.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+OG_DEFINES_FILE ?= $(OG_SOURCE)/tmp_build/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to the matching kernel CXX_DEFINES)
+endif
+PCRE_CFLAGS ?= $(shell pkg-config --cflags libpcre2-8)
+PCRE_LIBS ?= $(shell pkg-config --libs libpcre2-8)
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv \
+ -Wno-write-strings $(OG_KERNEL_DEFINES) -DPCRE_VERSION=2 \
+ -I$(OG_INCLUDEDIR) -I$(OG_SOURCE)/src/include $(PCRE_CFLAGS)
+SOURCES := address_parser address_standardizer std_pg_hash analyze err_param export gamma hash lexicon pagc_tools parseaddress-api standard tokenize
+OBJS := $(addprefix $(OG_BUILD)/,$(addsuffix .o,$(SOURCES)))
+SQL := $(OG_BUILD)/address_standardizer--3.3.7.sql $(OG_BUILD)/address_standardizer_data_us--3.3.7.sql
+CONTROL := $(OG_BUILD)/address_standardizer.control $(OG_BUILD)/address_standardizer_data_us.control
+.PHONY: all install clean
+all: $(OG_BUILD)/address_standardizer-3.so $(SQL) $(CONTROL)
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/%.o: %.c $(wildcard *.h) | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/address_standardizer-3.so: $(OBJS)
+	$(CXX) $(LDFLAGS) -shared -o $@ $^ $(PCRE_LIBS)
+$(OG_BUILD)/%.control: %.control.in | $(OG_BUILD)
+	sed 's/@EXTVERSION@/3.3.7/g' $< > $@
+$(OG_BUILD)/address_standardizer--3.3.7.sql: address_standardizer_types.sql.in address_standardizer_functions.sql.in | $(OG_BUILD)
+	cat $^ | sed -e 's/CREATE OR REPLACE FUNCTION/CREATE FUNCTION/g' -e 's/MODULE_PATHNAME/$$libdir\/address_standardizer-3/g' > $@
+$(OG_BUILD)/address_standardizer_data_us--3.3.7.sql: us_lex.sql us_gaz.sql us_rules.sql sql_bits/address_standardizer_data_us_mark_editable_objects.sql.in | $(OG_BUILD)
+	cat $^ > $@
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/address_standardizer-3.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 $(SQL) $(CONTROL) $(DESTDIR)$(OG_SHAREDIR)/extension/
+	install -m 644 COPYING $(DESTDIR)$(OG_SHAREDIR)/extension/address_standardizer.COPYING
+clean:
+	rm -rf $(OG_BUILD)

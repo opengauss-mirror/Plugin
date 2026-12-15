@@ -122,7 +122,7 @@ RULES *rules_init( ERR_PARAM *err_p ) {
     rules->rule_number = 0;
     rules->last_node = EPSILON;
 
-    PAGC_ALLOC_STRUC(r_p,RULE_PARAM,err_p,NULL) ;
+    PAGC_CALLOC_STRUC(r_p,RULE_PARAM,1,err_p,NULL) ;
     rules->r_p = r_p;
 
     /* -- initialize the statistics record -- */
@@ -369,6 +369,11 @@ int rules_ready(RULES *rules) {
 void rules_free(RULES *rules) {
 
     if (!rules) return;
+    /* Failed loading must also release an unfinished trie/output-link tree. */
+    if (!rules->ready) {
+        if (rules->Trie) PAGC_DESTROY_2D_ARRAY(rules->Trie,NODE,MAXNODES);
+        if (rules->r_p) rules->r_p->num_nodes = MAXNODES;
+    }
     if (rules->r_p) destroy_rules(rules->r_p);
     free(rules);
     rules = NULL;
@@ -407,7 +412,7 @@ RULE_PARAM *create_rules( const char *rule_name ,
 
    err_p = glo_p -> process_errors ;
 
-   PAGC_ALLOC_STRUC(r_p,RULE_PARAM,err_p,NULL) ;
+   PAGC_CALLOC_STRUC(r_p,RULE_PARAM,1,err_p,NULL) ;
 
    /* -- initialize the statistics record -- */
    r_p -> collect_statistics = FALSE ;
@@ -624,9 +629,9 @@ void destroy_rules( RULE_PARAM * r_p ) {
       DBG("destroy_rules 2");
       FREE_AND_NULL( r_p -> key_space ) ;
       DBG("destroy_rules 3");
-      PAGC_DESTROY_2D_ARRAY(r_p->output_link,KW*,r_p->num_nodes) ;
+      if (r_p->output_link) PAGC_DESTROY_2D_ARRAY(r_p->output_link,KW*,r_p->num_nodes) ;
       DBG("destroy_rules 4");
-      PAGC_DESTROY_2D_ARRAY(r_p->gamma_matrix,NODE,r_p->num_nodes) ;
+      if (r_p->gamma_matrix) PAGC_DESTROY_2D_ARRAY(r_p->gamma_matrix,NODE,r_p->num_nodes) ;
       DBG(" destroy_rules 5");
       FREE_AND_NULL( r_p ) ;
    }

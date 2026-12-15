@@ -12,12 +12,10 @@
 #include "std_pg_hash.h"
 #include "parseaddress-api.h"
 
-#ifdef PG_MODULE_MAGIC
-PG_MODULE_MAGIC;
-#endif
 
-Datum standardize_address(PG_FUNCTION_ARGS);
-Datum standardize_address1(PG_FUNCTION_ARGS);
+PG_MODULE_MAGIC;
+extern "C" Datum standardize_address(PG_FUNCTION_ARGS);
+extern "C" Datum standardize_address1(PG_FUNCTION_ARGS);
 
 
 /*
@@ -76,20 +74,15 @@ Datum standardize_address(PG_FUNCTION_ARGS)
     lextab = text_to_cstring(PG_GETARG_TEXT_P(0));
     gaztab = text_to_cstring(PG_GETARG_TEXT_P(1));
     rultab = text_to_cstring(PG_GETARG_TEXT_P(2));
-    micro  = text_to_cstring(PG_GETARG_TEXT_P(3));
-    macro  = text_to_cstring(PG_GETARG_TEXT_P(4));
 
-    DBG("calling RelationNameGetTupleDesc");
-    if (get_call_result_type( fcinfo, NULL, &tuple_desc ) != TYPEFUNC_COMPOSITE ) {
-        elog(ERROR, "standardize_address() was called in a way that cannot accept record as a result");
-    }
-    BlessTupleDesc(tuple_desc);
-    attinmeta = TupleDescGetAttInMetadata(tuple_desc);
-
+    /* Finish SPI rule loading before constructing transient parser/results data. */
     DBG("calling GetStdUsingFCInfo(fcinfo, '%s', '%s', '%s')", lextab, gaztab, rultab);
     std = GetStdUsingFCInfo(fcinfo, lextab, gaztab, rultab);
     if (!std)
         elog(ERROR, "standardize_address() failed to create the address standardizer object!");
+
+    micro  = text_to_cstring(PG_GETARG_TEXT_P(3));
+    macro  = text_to_cstring(PG_GETARG_TEXT_P(4));
 
     DBG("calling std_standardize_mm('%s', '%s')", micro, macro);
     stdaddr = std_standardize_mm( std, micro, macro, 0 );
@@ -100,6 +93,12 @@ Datum standardize_address(PG_FUNCTION_ARGS)
     for (k=0; k<16; k++) {
         values[k] = NULL;
     }
+    DBG("calling RelationNameGetTupleDesc");
+    if (get_call_result_type( fcinfo, NULL, &tuple_desc ) != TYPEFUNC_COMPOSITE ) {
+        elog(ERROR, "standardize_address() was called in a way that cannot accept record as a result");
+    }
+    BlessTupleDesc(tuple_desc);
+
     DBG("setup values array for natts=%d", tuple_desc->natts);
     if (stdaddr) {
         values[0] = stdaddr->building   ? pstrdup(stdaddr->building) : NULL;
@@ -121,6 +120,7 @@ Datum standardize_address(PG_FUNCTION_ARGS)
     }
 
     DBG("calling heap_form_tuple");
+    attinmeta = TupleDescGetAttInMetadata(tuple_desc);
     tuple = BuildTupleFromCStrings(attinmeta, values);
 
     /* make the tuple into a datum */
@@ -163,14 +163,14 @@ Datum standardize_address1(PG_FUNCTION_ARGS)
     lextab = text_to_cstring(PG_GETARG_TEXT_P(0));
     gaztab = text_to_cstring(PG_GETARG_TEXT_P(1));
     rultab = text_to_cstring(PG_GETARG_TEXT_P(2));
-    addr   = text_to_cstring(PG_GETARG_TEXT_P(3));
 
-    DBG("calling RelationNameGetTupleDesc");
-    if (get_call_result_type( fcinfo, NULL, &tuple_desc ) != TYPEFUNC_COMPOSITE ) {
-        elog(ERROR, "standardize_address() was called in a way that cannot accept record as a result");
-    }
-    BlessTupleDesc(tuple_desc);
-    attinmeta = TupleDescGetAttInMetadata(tuple_desc);
+    /* Finish SPI rule loading before constructing transient parser/results data. */
+    DBG("calling GetStdUsingFCInfo(fcinfo, '%s', '%s', '%s')", lextab, gaztab, rultab);
+    std = GetStdUsingFCInfo(fcinfo, lextab, gaztab, rultab);
+    if (!std)
+        elog(ERROR, "standardize_address() failed to create the address standardizer object!");
+
+    addr   = text_to_cstring(PG_GETARG_TEXT_P(3));
 
     DBG("Got tupdesc, allocating HHash");
 
@@ -222,11 +222,6 @@ Datum standardize_address1(PG_FUNCTION_ARGS)
     if (paddr->zip ) { strcat(macro, paddr->zip ); strcat(macro, ","); }
     if (paddr->cc  ) { strcat(macro, paddr->cc  ); strcat(macro, ","); }
 
-    DBG("calling GetStdUsingFCInfo(fcinfo, '%s', '%s', '%s')", lextab, gaztab, rultab);
-    std = GetStdUsingFCInfo(fcinfo, lextab, gaztab, rultab);
-    if (!std)
-        elog(ERROR, "standardize_address() failed to create the address standardizer object!");
-
     DBG("calling std_standardize_mm('%s', '%s')", micro, macro);
     stdaddr = std_standardize_mm( std, micro, macro, 0 );
 
@@ -236,6 +231,12 @@ Datum standardize_address1(PG_FUNCTION_ARGS)
     for (k=0; k<16; k++) {
         values[k] = NULL;
     }
+    DBG("calling RelationNameGetTupleDesc");
+    if (get_call_result_type( fcinfo, NULL, &tuple_desc ) != TYPEFUNC_COMPOSITE ) {
+        elog(ERROR, "standardize_address() was called in a way that cannot accept record as a result");
+    }
+    BlessTupleDesc(tuple_desc);
+
     DBG("setup values array for natts=%d", tuple_desc->natts);
     if (stdaddr) {
         values[0] = stdaddr->building   ? pstrdup(stdaddr->building) : NULL;
@@ -257,6 +258,7 @@ Datum standardize_address1(PG_FUNCTION_ARGS)
     }
 
     DBG("calling heap_form_tuple");
+    attinmeta = TupleDescGetAttInMetadata(tuple_desc);
     tuple = BuildTupleFromCStrings(attinmeta, values);
 
     /* make the tuple into a datum */

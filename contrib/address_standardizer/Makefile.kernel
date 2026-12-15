@@ -1,0 +1,41 @@
+REGRESS = opengauss_basic opengauss_data_us
+MODULE_big = address_standardizer-3
+OBJS = build-kernel/address_parser.o build-kernel/address_standardizer.o build-kernel/std_pg_hash.o build-kernel/analyze.o build-kernel/err_param.o build-kernel/export.o build-kernel/gamma.o build-kernel/hash.o build-kernel/lexicon.o build-kernel/pagc_tools.o build-kernel/parseaddress-api.o build-kernel/standard.o build-kernel/tokenize.o
+EXTENSION = address_standardizer-3
+DATA =
+PG_CPPFLAGS += -DPCRE_VERSION=2
+EXTENSION = build-kernel/address_standardizer build-kernel/address_standardizer_data_us
+DATA_built = build-kernel/address_standardizer--3.3.7.sql build-kernel/address_standardizer_data_us--3.3.7.sql
+PG_CPPFLAGS += $(shell pkg-config --cflags libpcre2-8)
+SHLIB_LINK += $(shell pkg-config --libs libpcre2-8)
+EXTRA_CLEAN += $(addsuffix .control,$(EXTENSION))
+# Native configure/Make builds: inherit the kernel's configuration and ABI.
+.DEFAULT_GOAL := all
+subdir = contrib/$(notdir $(CURDIR))
+top_builddir = ../..
+include $(top_builddir)/src/Makefile.global
+include $(top_srcdir)/contrib/contrib-global.mk
+
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC
+
+# PostgreSQL imports retain .c names but use openGauss's C++ compiler.
+build-kernel/%.o: %.c $(wildcard *.h include/*.h src/*.h)
+	@$(MKDIR_P) $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++ -c $< -o $@
+
+build-kernel/%.control: %.control
+	@$(MKDIR_P) $(dir $@)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+
+build-kernel/%.control: %.control.in
+	@$(MKDIR_P) $(dir $@)
+	sed 's/@EXTVERSION@/3.3.7/g' $< > $@
+build-kernel/address_standardizer--3.3.7.sql: address_standardizer_types.sql.in address_standardizer_functions.sql.in
+	@$(MKDIR_P) $(dir $@)
+	cat $^ | sed -e 's/CREATE OR REPLACE FUNCTION/CREATE FUNCTION/g' -e 's/MODULE_PATHNAME/$$libdir\/address_standardizer-3/g' > $@
+build-kernel/address_standardizer_data_us--3.3.7.sql: us_lex.sql us_gaz.sql us_rules.sql sql_bits/address_standardizer_data_us_mark_editable_objects.sql.in
+	@$(MKDIR_P) $(dir $@)
+	cat $^ > $@
+install:
+	$(INSTALL_DATA) COPYING '$(DESTDIR)$(datadir)/extension/address_standardizer.COPYING'
