@@ -13,13 +13,17 @@
 
 #include "postgres.h"
 
+#ifndef UUID_OPENGAUSS
 #include "common/cryptohash.h"
 #include "common/sha1.h"
+#endif
 #include "fmgr.h"
 #include "port/pg_bswap.h"
 #include "utils/builtins.h"
 #include "utils/uuid.h"
+#ifndef UUID_OPENGAUSS
 #include "varatt.h"
+#endif
 
 /*
  * It's possible that there's more than one uuid.h header file present.
@@ -103,6 +107,21 @@ do { \
 #endif							/* !HAVE_UUID_OSSP */
 
 PG_MODULE_MAGIC;
+
+#ifdef UUID_OPENGAUSS
+extern "C" {
+Datum uuid_nil(PG_FUNCTION_ARGS);
+Datum uuid_ns_dns(PG_FUNCTION_ARGS);
+Datum uuid_ns_url(PG_FUNCTION_ARGS);
+Datum uuid_ns_oid(PG_FUNCTION_ARGS);
+Datum uuid_ns_x500(PG_FUNCTION_ARGS);
+Datum uuid_generate_v1(PG_FUNCTION_ARGS);
+Datum uuid_generate_v1mc(PG_FUNCTION_ARGS);
+Datum uuid_generate_v3(PG_FUNCTION_ARGS);
+Datum uuid_generate_v4(PG_FUNCTION_ARGS);
+Datum uuid_generate_v5(PG_FUNCTION_ARGS);
+}
+#endif
 
 PG_FUNCTION_INFO_V1(uuid_nil);
 PG_FUNCTION_INFO_V1(uuid_ns_dns);
@@ -320,6 +339,15 @@ uuid_generate_internal(int v, unsigned char *ns, const char *ptr, int len)
 		case 3:					/* namespace-based MD5 uuids */
 		case 5:					/* namespace-based SHA1 uuids */
 			{
+#ifdef UUID_OPENGAUSS
+				/* libuuid supplies the RFC hashes without PG17 cryptohash APIs. */
+				uuid_t uu;
+				if (v == 3)
+					uuid_generate_md5(uu, ns, ptr, len);
+				else
+					uuid_generate_sha1(uu, ns, ptr, len);
+				uuid_unparse(uu, strbuf);
+#else
 				dce_uuid_t	uu;
 #ifdef HAVE_UUID_BSD
 				uint32_t	status = uuid_s_ok;
@@ -386,6 +414,7 @@ uuid_generate_internal(int v, unsigned char *ns, const char *ptr, int len)
 							 errmsg("uuid library failure: %d",
 									(int) status)));
 #endif
+#endif /* UUID_OPENGAUSS */
 				break;
 			}
 

@@ -9,6 +9,9 @@
 bytea *pgsodium_secret_key = NULL;
 char *getkey_script = NULL;
 
+#ifdef VAULT_OPENGAUSS
+extern "C" {
+#endif
 PG_FUNCTION_INFO_V1 (pgsodium_crypto_aead_det_encrypt_by_id);
 Datum
 pgsodium_crypto_aead_det_encrypt_by_id (PG_FUNCTION_ARGS)
@@ -142,3 +145,7 @@ pgsodium_crypto_aead_det_noncegen (PG_FUNCTION_ARGS)
 	randombytes_buf (VARDATA (result), crypto_aead_det_xchacha20_NONCEBYTES);
 	PG_RETURN_BYTEA_P (result);
 }
+
+#ifdef VAULT_OPENGAUSS
+}
+#endif

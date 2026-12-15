@@ -4,3 +4,5 @@ regression.*
 *.so
 *.bc
 *.dylib
+build-og/
+supabase_vault.control

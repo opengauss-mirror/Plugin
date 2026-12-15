@@ -1,0 +1,12 @@
+# pgjwt is a SQL-only extension: no shared library is built.
+PG_CONFIG ?= pg_config
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+DATA := $(wildcard pgjwt--*.sql)
+.PHONY: all install clean
+all:
+	@echo "pgjwt 0.2.0: SQL-only extension; ready to install"
+install: all
+	install -d $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 644 pgjwt.control $(DATA) $(DESTDIR)$(OG_SHAREDIR)/extension/
+clean:
+	@echo "pgjwt has no compiled artifacts"

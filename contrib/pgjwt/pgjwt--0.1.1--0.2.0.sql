@@ -10,14 +10,14 @@ RETURNS double precision AS $$
 $$ language plpgsql IMMUTABLE;
 
 
-CREATE OR REPLACE FUNCTION verify(token text, secret text, algorithm text DEFAULT 'HS256')
+CREATE OR REPLACE FUNCTION "verify"(token text, secret text, algorithm text DEFAULT 'HS256')
 RETURNS table(header json, payload json, valid boolean) LANGUAGE sql AS $$
   SELECT
     jwt.header AS header,
     jwt.payload AS payload,
     jwt.signature_ok AND tstzrange(
-      to_timestamp(@extschema@.try_cast_double(jwt.payload->>'nbf')),
-      to_timestamp(@extschema@.try_cast_double(jwt.payload->>'exp'))
+      to_timestamp(@extschema@.try_cast_double(CASE WHEN json_typeof(jwt.payload) = 'object' THEN jwt.payload->>'nbf' ELSE NULL END)),
+      to_timestamp(@extschema@.try_cast_double(CASE WHEN json_typeof(jwt.payload) = 'object' THEN jwt.payload->>'exp' ELSE NULL END))
     ) @> CURRENT_TIMESTAMP AS valid
   FROM (
     SELECT

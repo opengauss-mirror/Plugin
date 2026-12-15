@@ -1,0 +1,43 @@
+REGRESS = opengauss_basic
+MODULE_big = supabase_vault
+OBJS = build-kernel/src/supabase_vault.o build-kernel/src/pgsodium.o build-kernel/src/crypto_aead_det_xchacha20.o
+EXTENSION = supabase_vault
+DATA =
+PG_CPPFLAGS += -DVAULT_OPENGAUSS
+EXTENSION = build-kernel/supabase_vault
+DATA_built = build-kernel/supabase_vault--0.3.1.sql
+SODIUM_ROOT ?=
+PG_CPPFLAGS += -I$(SODIUM_ROOT)/include
+SHLIB_LINK += $(SODIUM_ROOT)/lib/libsodium.a -lpthread
+EXTRA_CLEAN += build-kernel/supabase_vault.control
+ifeq ($(strip $(SODIUM_ROOT)),)
+$(error Set SODIUM_ROOT to the libsodium development installation)
+endif
+# Native configure/Make builds: inherit the kernel's configuration and ABI.
+.DEFAULT_GOAL := all
+subdir = contrib/$(notdir $(CURDIR))
+top_builddir = ../..
+include $(top_builddir)/src/Makefile.global
+include $(top_srcdir)/contrib/contrib-global.mk
+
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC
+
+# PostgreSQL imports retain .c names but use openGauss's C++ compiler.
+build-kernel/%.o: %.c $(wildcard *.h include/*.h src/*.h)
+	@$(MKDIR_P) $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++ -c $< -o $@
+
+build-kernel/%.control: %.control
+	@$(MKDIR_P) $(dir $@)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+
+build-kernel/supabase_vault.control: supabase_vault.control.in
+	@$(MKDIR_P) $(dir $@)
+	sed 's/@VAULT_VERSION@/0.3.1/g' $< > $@
+build-kernel/supabase_vault--0.3.1.sql: sql/supabase_vault--0.3.0.sql sql/supabase_vault--0.3.0--0.3.1.sql
+	@$(MKDIR_P) $(dir $@)
+	cat $^ > $@
+install:
+	$(INSTALL_DATA) LICENSE '$(DESTDIR)$(datadir)/extension/supabase_vault.LICENSE'
+	$(INSTALL_DATA) LICENSE.libsodium '$(DESTDIR)$(datadir)/extension/supabase_vault.libsodium.LICENSE'
