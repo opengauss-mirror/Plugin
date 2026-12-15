@@ -21,12 +21,19 @@ CREATE TABLE pgmq.meta (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL
 );
 
--- Grant permission to pg_monitor to all tables and sequences
-GRANT USAGE ON SCHEMA pgmq TO pg_monitor;
-GRANT SELECT ON ALL TABLES IN SCHEMA pgmq TO pg_monitor;
-GRANT SELECT ON ALL SEQUENCES IN SCHEMA pgmq TO pg_monitor;
-ALTER DEFAULT PRIVILEGES IN SCHEMA pgmq GRANT SELECT ON TABLES TO pg_monitor;
-ALTER DEFAULT PRIVILEGES IN SCHEMA pgmq GRANT SELECT ON SEQUENCES TO pg_monitor;
+-- openGauss has no predefined pg_monitor role. Preserve these grants when
+-- the DBA has supplied that role, without creating a cluster-wide role here.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pg_monitor') THEN
+    GRANT USAGE ON SCHEMA pgmq TO pg_monitor;
+    GRANT SELECT ON ALL TABLES IN SCHEMA pgmq TO pg_monitor;
+    GRANT SELECT ON ALL SEQUENCES IN SCHEMA pgmq TO pg_monitor;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA pgmq GRANT SELECT ON TABLES TO pg_monitor;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA pgmq GRANT SELECT ON SEQUENCES TO pg_monitor;
+  END IF;
+END;
+$$;
 
 -- This type has the shape of a message in a queue, and is often returned by
 -- pgmq functions that return messages
@@ -97,7 +104,7 @@ BEGIN
         WHERE m.msg_id = cte.msg_id
         RETURNING m.msg_id, m.read_ct, m.enqueued_at, m.vt, m.message, m.headers;
         $QUERY$,
-        qtable, conditional, qtable, make_interval(secs => vt)
+        qtable, conditional, qtable, (vt * interval '1 second')
     );
     RETURN QUERY EXECUTE sql USING qty;
 END;
@@ -120,7 +127,7 @@ DECLARE
     sql TEXT;
     qtable TEXT := pgmq.format_table_name(queue_name, 'q');
 BEGIN
-    stop_at := clock_timestamp() + make_interval(secs => max_poll_seconds);
+    stop_at := clock_timestamp() + (max_poll_seconds * interval '1 second');
     LOOP
       IF (SELECT clock_timestamp() >= stop_at) THEN
         RETURN;
@@ -148,7 +155,7 @@ BEGIN
           WHERE m.msg_id = cte.msg_id
           RETURNING m.msg_id, m.read_ct, m.enqueued_at, m.vt, m.message, m.headers;
           $QUERY$,
-          qtable, conditional, qtable, make_interval(secs => vt)
+          qtable, conditional, qtable, (vt * interval '1 second')
       );
 
       FOR r IN
@@ -193,8 +200,12 @@ BEGIN
         $QUERY$,
         qtable, atable
     );
-    EXECUTE sql USING msg_id INTO result;
-    RETURN NOT (result IS NULL);
+    -- openGauss treats DML RETURNING INTO as strict even without STRICT.
+    -- Iterate over the optional row so a missing message returns false.
+    FOR result IN EXECUTE sql USING msg_id LOOP
+        RETURN TRUE;
+    END LOOP;
+    RETURN FALSE;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -249,8 +260,12 @@ BEGIN
         $QUERY$,
         qtable
     );
-    EXECUTE sql USING msg_id INTO result;
-    RETURN NOT (result IS NULL);
+    -- openGauss treats DML RETURNING INTO as strict even without STRICT.
+    -- Iterate over the optional row so a missing message returns false.
+    FOR result IN EXECUTE sql USING msg_id LOOP
+        RETURN TRUE;
+    END LOOP;
+    RETURN FALSE;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -323,7 +338,7 @@ CREATE FUNCTION pgmq.send(
     msg JSONB,
     delay INTEGER
 ) RETURNS SETOF BIGINT AS $$
-    SELECT * FROM pgmq.send(queue_name, msg, NULL, clock_timestamp() + make_interval(secs => delay));
+    SELECT * FROM pgmq.send(queue_name, msg, NULL, clock_timestamp() + (delay * interval '1 second'));
 $$ LANGUAGE sql;
 
 -- send: 3 args with timestamp
@@ -342,7 +357,7 @@ CREATE FUNCTION pgmq.send(
     headers JSONB,
     delay INTEGER
 ) RETURNS SETOF BIGINT AS $$
-    SELECT * FROM pgmq.send(queue_name, msg, headers, clock_timestamp() + make_interval(secs => delay));
+    SELECT * FROM pgmq.send(queue_name, msg, headers, clock_timestamp() + (delay * interval '1 second'));
 $$ LANGUAGE sql;
 
 -- send_batch: actual implementation
@@ -359,11 +374,18 @@ BEGIN
     sql := FORMAT(
             $QUERY$
         INSERT INTO pgmq.%I (vt, message, headers)
-        SELECT $2, unnest($1), unnest(coalesce($3, ARRAY[]::jsonb[]))
+        SELECT $2, ($1)[i], ($3)[i]
+        FROM generate_series(1, greatest(
+            coalesce(array_length($1, 1), 0),
+            coalesce(array_length($3, 1), 0))) AS g(i)
         RETURNING msg_id;
         $QUERY$,
             qtable
            );
+    -- PG 10+ pads parallel set-returning expressions with NULL; openGauss
+    -- does not. Flatten arrays and use one series to preserve zip/pad semantics.
+    msgs := ARRAY(SELECT unnest(msgs));
+    headers := ARRAY(SELECT unnest(headers));
     RETURN QUERY EXECUTE sql USING msgs, delay, headers;
 END;
 $$ LANGUAGE plpgsql;
@@ -391,7 +413,7 @@ CREATE FUNCTION pgmq.send_batch(
     msgs JSONB[],
     delay INTEGER
 ) RETURNS SETOF BIGINT AS $$
-    SELECT * FROM pgmq.send_batch(queue_name, msgs, NULL, clock_timestamp() + make_interval(secs => delay));
+    SELECT * FROM pgmq.send_batch(queue_name, msgs, NULL, clock_timestamp() + (delay * interval '1 second'));
 $$ LANGUAGE sql;
 
 -- send batch: 3 args with timestamp
@@ -410,7 +432,7 @@ CREATE FUNCTION pgmq.send_batch(
     headers JSONB[],
     delay INTEGER
 ) RETURNS SETOF BIGINT AS $$
-    SELECT * FROM pgmq.send_batch(queue_name, msgs, headers, clock_timestamp() + make_interval(secs => delay));
+    SELECT * FROM pgmq.send_batch(queue_name, msgs, headers, clock_timestamp() + (delay * interval '1 second'));
 $$ LANGUAGE sql;
 
 -- returned by pgmq.metrics() and pgmq.metrics_all
@@ -563,7 +585,7 @@ BEGIN
         WHERE msg_id = %L
         RETURNING *;
         $QUERY$,
-        qtable, make_interval(secs => vt), msg_id
+        qtable, (vt * interval '1 second'), msg_id
     );
     RETURN QUERY EXECUTE sql;
 END;
@@ -572,11 +594,9 @@ $$ LANGUAGE plpgsql;
 CREATE FUNCTION pgmq._get_pg_partman_schema()
 RETURNS TEXT AS $$
   SELECT
-    extnamespace::regnamespace::text
-  FROM
-    pg_extension
-  WHERE
-    extname = 'pg_partman';
+    n.nspname::text
+  FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+  WHERE e.extname = 'pg_partman';
 $$ LANGUAGE SQL;
 
 CREATE FUNCTION pgmq.drop_queue(queue_name TEXT, partitioned BOOLEAN)
@@ -599,7 +619,6 @@ CREATE FUNCTION pgmq.drop_queue(queue_name TEXT)
 RETURNS BOOLEAN AS $$
 DECLARE
     qtable TEXT := pgmq.format_table_name(queue_name, 'q');
-    qtable_seq TEXT := qtable || '_msg_id_seq';
     fq_qtable TEXT := 'pgmq.' || qtable;
     atable TEXT := pgmq.format_table_name(queue_name, 'a');
     fq_atable TEXT := 'pgmq.' || atable;
@@ -618,13 +637,6 @@ BEGIN
             ALTER EXTENSION pgmq DROP TABLE pgmq.%I
             $QUERY$,
             qtable
-        );
-
-        EXECUTE FORMAT(
-            $QUERY$
-            ALTER EXTENSION pgmq DROP SEQUENCE pgmq.%I
-            $QUERY$,
-            qtable_seq
         );
 
         EXECUTE FORMAT(
@@ -693,22 +705,25 @@ BEGIN
   SELECT EXISTS (
     SELECT 1
     FROM pg_depend
-    WHERE refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pgmq')
+    WHERE refclassid = 'pg_extension'::regclass
+    AND classid = 'pg_class'::regclass AND deptype = 'e'
+    AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pgmq')
     AND objid = (
-        SELECT oid
-        FROM pg_class
-        WHERE relname = table_name
+        SELECT c.oid FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = table_name AND n.nspname = 'pgmq'
     )
   ) INTO result;
   RETURN result;
 END;
 $$ LANGUAGE plpgsql;
 
+-- SKIP LOCKED is implemented only for Astore in openGauss. Queue-owned tables
+-- explicitly use Astore, even when the database default is Ustore.
 CREATE FUNCTION pgmq.create_non_partitioned(queue_name TEXT)
 RETURNS void AS $$
 DECLARE
   qtable TEXT := pgmq.format_table_name(queue_name, 'q');
-  qtable_seq TEXT := qtable || '_msg_id_seq';
   atable TEXT := pgmq.format_table_name(queue_name, 'a');
 BEGIN
   PERFORM pgmq.validate_queue_name(queue_name);
@@ -722,7 +737,7 @@ BEGIN
         vt TIMESTAMP WITH TIME ZONE NOT NULL,
         message JSONB,
         headers JSONB
-    )
+    ) WITH (storage_type = astore)
     $QUERY$,
     qtable
   );
@@ -737,15 +752,16 @@ BEGIN
       vt TIMESTAMP WITH TIME ZONE NOT NULL,
       message JSONB,
       headers JSONB
-    );
+    ) WITH (storage_type = astore);
     $QUERY$,
     atable
   );
 
   IF pgmq._extension_exists('pgmq') THEN
+      -- Identity sequences have an internal dependency on their table in
+      -- openGauss. Register the table only, so plain DROP EXTENSION can remove it.
       IF NOT pgmq._belongs_to_pgmq(qtable) THEN
           EXECUTE FORMAT('ALTER EXTENSION pgmq ADD TABLE pgmq.%I', qtable);
-          EXECUTE FORMAT('ALTER EXTENSION pgmq ADD SEQUENCE pgmq.%I', qtable_seq);
       END IF;
 
       IF NOT pgmq._belongs_to_pgmq(atable) THEN
@@ -783,7 +799,6 @@ CREATE FUNCTION pgmq.create_unlogged(queue_name TEXT)
 RETURNS void AS $$
 DECLARE
   qtable TEXT := pgmq.format_table_name(queue_name, 'q');
-  qtable_seq TEXT := qtable || '_msg_id_seq';
   atable TEXT := pgmq.format_table_name(queue_name, 'a');
 BEGIN
   PERFORM pgmq.validate_queue_name(queue_name);
@@ -796,7 +811,7 @@ BEGIN
         vt TIMESTAMP WITH TIME ZONE NOT NULL,
         message JSONB,
         headers JSONB
-    )
+    ) WITH (storage_type = astore)
     $QUERY$,
     qtable
   );
@@ -811,15 +826,16 @@ BEGIN
       vt TIMESTAMP WITH TIME ZONE NOT NULL,
       message JSONB,
       headers JSONB
-    );
+    ) WITH (storage_type = astore);
     $QUERY$,
     atable
   );
 
   IF pgmq._extension_exists('pgmq') THEN
+      -- Identity sequences have an internal dependency on their table in
+      -- openGauss. Register the table only, so plain DROP EXTENSION can remove it.
       IF NOT pgmq._belongs_to_pgmq(qtable) THEN
           EXECUTE FORMAT('ALTER EXTENSION pgmq ADD TABLE pgmq.%I', qtable);
-          EXECUTE FORMAT('ALTER EXTENSION pgmq ADD SEQUENCE pgmq.%I', qtable_seq);
       END IF;
 
       IF NOT pgmq._belongs_to_pgmq(atable) THEN
@@ -907,7 +923,6 @@ DECLARE
   partition_col TEXT;
   a_partition_col TEXT;
   qtable TEXT := pgmq.format_table_name(queue_name, 'q');
-  qtable_seq TEXT := qtable || '_msg_id_seq';
   atable TEXT := pgmq.format_table_name(queue_name, 'a');
   fq_qtable TEXT := 'pgmq.' || qtable;
   fq_atable TEXT := 'pgmq.' || atable;
@@ -925,15 +940,16 @@ BEGIN
         vt TIMESTAMP WITH TIME ZONE NOT NULL,
         message JSONB,
         headers JSONB
-    ) PARTITION BY RANGE (%I)
+    ) WITH (storage_type = astore) PARTITION BY RANGE (%I)
     $QUERY$,
     qtable, partition_col
   );
 
   IF pgmq._extension_exists('pgmq') THEN
+      -- Identity sequences have an internal dependency on their table in
+      -- openGauss. Register the table only, so plain DROP EXTENSION can remove it.
       IF NOT pgmq._belongs_to_pgmq(qtable) THEN
           EXECUTE FORMAT('ALTER EXTENSION pgmq ADD TABLE pgmq.%I', qtable);
-          EXECUTE FORMAT('ALTER EXTENSION pgmq ADD SEQUENCE pgmq.%I', qtable_seq);
       END IF;
   END IF;
 
@@ -1005,7 +1021,7 @@ BEGIN
       vt TIMESTAMP WITH TIME ZONE NOT NULL,
       message JSONB,
       headers JSONB
-    ) PARTITION BY RANGE (%I);
+    ) WITH (storage_type = astore) PARTITION BY RANGE (%I);
     $QUERY$,
     atable, a_partition_col
   );
@@ -1081,6 +1097,8 @@ DECLARE
   a_table_name_old TEXT := pgmq.format_table_name(table_name, 'a') || '_old';
   qualified_a_table_name TEXT := format('pgmq.%I', a_table_name);
 BEGIN
+  -- Check the optional dependency before renaming any archive objects.
+  PERFORM pgmq._ensure_pg_partman_installed();
 
   PERFORM c.relkind
     FROM pg_class c
