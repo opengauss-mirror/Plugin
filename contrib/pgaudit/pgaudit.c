@@ -10,10 +10,10 @@
  */
 #include "postgres.h"
 
-#include "access/htup_details.h"
+#include "access/htup.h"
 #include "access/sysattr.h"
 #include "access/xact.h"
-#include "access/relation.h"
+#include "access/heapam.h"
 #include "catalog/catalog.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_class.h"
@@ -39,11 +39,14 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
-#include "utils/varlena.h"
+#include "utils/array.h"
+#include <new>
 
 PG_MODULE_MAGIC;
 
-void _PG_init(void);
+extern "C" void _PG_init(void);
+extern "C" Datum pgaudit_ddl_command_end(PG_FUNCTION_ARGS);
+extern "C" Datum pgaudit_sql_drop(PG_FUNCTION_ARGS);
 
 PG_FUNCTION_INFO_V1(pgaudit_ddl_command_end);
 PG_FUNCTION_INFO_V1(pgaudit_sql_drop);
@@ -71,10 +74,10 @@ PG_FUNCTION_INFO_V1(pgaudit_sql_drop);
 #define LOG_ALL         (0xFFFFFFFF)    /* All */
 
 /* GUC variable for pgaudit.log, which defines the classes to log. */
-static char *auditLog = NULL;
+static THR_LOCAL char *auditLog = NULL;
 
 /* Bitmap of classes selected */
-static int auditLogBitmap = LOG_NONE;
+static THR_LOCAL int auditLogBitmap = LOG_NONE;
 
 /*
  * String constants for log classes - used when processing tokens in the
@@ -98,7 +101,7 @@ static int auditLogBitmap = LOG_NONE;
  * the query are in pg_catalog.  Interactive sessions (eg: psql) can cause
  * a lot of noise in the logs which might be uninteresting.
  */
-static bool auditLogCatalog = true;
+static THR_LOCAL bool auditLogCatalog = true;
 
 /*
  * GUC variable for pgaudit.log_client
@@ -107,7 +110,7 @@ static bool auditLogCatalog = true;
  * setting should generally be left disabled but may be useful for debugging or
  * other purposes.
  */
-static bool auditLogClient = false;
+static THR_LOCAL bool auditLogClient = false;
 
 /*
  * GUC variable for pgaudit.log_level
@@ -116,8 +119,8 @@ static bool auditLogClient = false;
  * at.  The default level is LOG, which goes into the server log but does
  * not go to the client.  Set to NOTICE in the regression tests.
  */
-static char *auditLogLevelString = NULL;
-static int auditLogLevel = LOG;
+static THR_LOCAL char *auditLogLevelString = NULL;
+static THR_LOCAL int auditLogLevel = LOG;
 
 /*
  * GUC variable for pgaudit.log_parameter
@@ -125,7 +128,7 @@ static int auditLogLevel = LOG;
  * Administrators can choose if parameters passed into a statement are
  * included in the audit log.
  */
-static bool auditLogParameter = false;
+static THR_LOCAL bool auditLogParameter = false;
 
 /*
  * GUC variable for pgaudit.log_relation
@@ -134,7 +137,7 @@ static bool auditLogParameter = false;
  * in READ/WRITE class queries.  By default, SESSION logs include the query but
  * do not have a log entry for each relation.
  */
-static bool auditLogRelation = false;
+static THR_LOCAL bool auditLogRelation = false;
 
 /*
  * GUC variable for pgaudit.log_parameter_max_size
@@ -145,7 +148,7 @@ static bool auditLogRelation = false;
  * size is greater than the specified number of bytes will be replaced
  * by a placeholder.
 */
-static int auditLogParameterMaxSize = 0;
+static THR_LOCAL int auditLogParameterMaxSize = 0;
 
 /*
  * GUC variable for pgaudit.log_rows
@@ -153,14 +156,14 @@ static int auditLogParameterMaxSize = 0;
  * Administrators can choose if the rows retrieved or affected by a statement
  * are included in the audit log.
  */
-static bool auditLogRows = false;
+static THR_LOCAL bool auditLogRows = false;
 
 /*
  * GUC variable for pgaudit.log_statement
  *
  * Administrators can choose to not have the full statement text logged.
  */
-static bool auditLogStatement = true;
+static THR_LOCAL bool auditLogStatement = true;
 
 /*
  * GUC variable for pgaudit.log_statement_once
@@ -170,7 +173,7 @@ static bool auditLogStatement = true;
  * the audit log to facilitate searching, but this can cause the log to be
  * unnecessarily bloated in some environments.
  */
-static bool auditLogStatementOnce = false;
+static THR_LOCAL bool auditLogStatementOnce = false;
 
 /*
  * GUC variable for pgaudit.role
@@ -179,7 +182,7 @@ static bool auditLogStatementOnce = false;
  * Object-level auditing uses the privileges which are granted to this role to
  * determine if a statement should be logged.
  */
-static char *auditRole = NULL;
+static THR_LOCAL char *auditRole = NULL;
 
 /*
  * String constants for the audit log fields.
@@ -235,7 +238,7 @@ typedef struct
     LogStmtLevel logStmtLevel;  /* From GetCommandLogLevel when possible,
                                    generated when not. */
     NodeTag commandTag;         /* same here */
-    int command;                /* same here */
+    const char *command;                /* same here */
     const char *objectType;     /* From event trigger when possible,
                                    generated when not. */
     char *objectName;           /* Fully qualified object identification */
@@ -248,11 +251,10 @@ typedef struct
                                    post-ProcessUtility to make sure we log */
     bool statementLogged;       /* Track if we have logged the statement */
     int64 rows;                 /* Track rows processed by the statement */
+    bool createTableAs;         /* openGauss creates CTAS during query rewrite */
     MemoryContext queryContext; /* Context for query tracking rows */
     Oid auditOid;               /* Role running query tracking rows  */
     List *rangeTabls;           /* Tables in query tracking rows */
-    List *permInfos;            /* Permission info rows for each table involved
-                                   in the query */
 } AuditEvent;
 
 /*
@@ -270,24 +272,25 @@ typedef struct AuditEventStackItem
     MemoryContextCallback contextCallback;
 } AuditEventStackItem;
 
-static AuditEventStackItem *auditEventStack = NULL;
+/* Each openGauss backend has its own audit stack and GUC storage. */
+static THR_LOCAL AuditEventStackItem *auditEventStack = NULL;
 
 /*
  * pgAudit runs queries of its own when using the event trigger system.
  *
  * Track when we are running a query and don't log it.
  */
-static bool internalStatement = false;
+static THR_LOCAL bool internalStatement = false;
 
 /*
  * Track running total for statements and substatements and whether or not
  * anything has been logged since the current statement began.
  */
-static int64 statementTotal = 0;
-static int64 substatementTotal = 0;
-static int64 stackTotal = 0;
+static THR_LOCAL int64 statementTotal = 0;
+static THR_LOCAL int64 substatementTotal = 0;
+static THR_LOCAL int64 stackTotal = 0;
 
-static bool statementLogged = false;
+static THR_LOCAL bool statementLogged = false;
 
 /*
  * Stack functions
@@ -303,9 +306,11 @@ static bool statementLogged = false;
  * of the stack, but the code is tolerant of out-of-order callbacks.
  */
 static void
-stack_free(void *stackFree)
+stack_free(std::shared_ptr<void> stackPtr)
 {
-    AuditEventStackItem *nextItem = auditEventStack;
+    void *stackFree = stackPtr.get();
+    AuditEventStackItem **link = &auditEventStack;
+    AuditEventStackItem *nextItem = *link;
 
     /* Only process if the stack contains items */
     while (nextItem != NULL)
@@ -314,7 +319,7 @@ stack_free(void *stackFree)
         if (nextItem == (AuditEventStackItem *) stackFree)
         {
             /* Move top of stack to the item after the freed item */
-            auditEventStack = nextItem->next;
+            *link = nextItem->next;
 
             /* If the stack is not empty */
             if (auditEventStack == NULL)
@@ -341,7 +346,8 @@ stack_free(void *stackFree)
             return;
         }
 
-        nextItem = nextItem->next;
+        link = &nextItem->next;
+        nextItem = *link;
     }
 }
 
@@ -369,7 +375,7 @@ stack_push()
     contextOld = MemoryContextSwitchTo(contextAudit);
 
     /* Create our new stack item in our context */
-    stackItem = palloc0(sizeof(AuditEventStackItem));
+    stackItem = new (palloc0(sizeof(AuditEventStackItem))) AuditEventStackItem();
     stackItem->contextAudit = contextAudit;
     stackItem->stackId = ++stackTotal;
 
@@ -378,7 +384,8 @@ stack_push()
      * the stack at this item.
      */
     stackItem->contextCallback.func = stack_free;
-    stackItem->contextCallback.arg = (void *) stackItem;
+    /* Empty-owner alias: context teardown does not run C++ destructors. */
+    stackItem->contextCallback.arg = std::shared_ptr<void>(std::shared_ptr<void>(), stackItem);
     MemoryContextRegisterResetCallback(contextAudit,
                                        &stackItem->contextCallback);
 
@@ -458,6 +465,9 @@ static void
 command_text_set(AuditEvent *auditEvent, const char *commandText,
                  int commandLoc, int commandLen)
 {
+    if (commandText == NULL)
+        commandText = "";
+
     /* If statements are being logged then set command text. */
     if (auditLogStatement)
     {
@@ -490,14 +500,13 @@ command_text_set(AuditEvent *auditEvent, const char *commandText,
          * might be included if commandLen was not provided. This makes output
          * consistent with when commandLen is provided.
          */
-        commandChr = *(commandText + commandLen - 1);
-
-        while (commandLen > 0 &&
-               (commandChr == ' ' || commandChr == ';' || commandChr == '\t' ||
-                commandChr == '\n'  || commandChr == '\r'))
+        while (commandLen > 0)
         {
+            commandChr = commandText[commandLen - 1];
+            if (commandChr != ' ' && commandChr != ';' && commandChr != '\t' &&
+                commandChr != '\n' && commandChr != '\r')
+                break;
             commandLen--;
-            commandChr = *(commandText + commandLen - 1);
         }
 
         /* Assign final command text and length. */
@@ -559,7 +568,7 @@ static void
 log_audit_event(AuditEventStackItem *stackItem)
 {
     /* By default, put everything in the MISC class. */
-    int class = LOG_MISC;
+    int logClass = LOG_MISC;
     const char *className = CLASS_MISC;
     MemoryContext contextOld;
     StringInfoData auditStr;
@@ -587,14 +596,14 @@ log_audit_event(AuditEventStackItem *stackItem)
         /* All mods go in WRITE class, except EXECUTE */
         case LOGSTMT_MOD:
             className = CLASS_WRITE;
-            class = LOG_WRITE;
+            logClass = LOG_WRITE;
 
             switch (stackItem->auditEvent.commandTag)
             {
                 /* Currently, only EXECUTE is different */
                 case T_ExecuteStmt:
                     className = CLASS_MISC;
-                    class = LOG_MISC;
+                    logClass = LOG_MISC;
                     break;
                 default:
                     break;
@@ -604,7 +613,7 @@ log_audit_event(AuditEventStackItem *stackItem)
         /* These are DDL, unless they are ROLE */
         case LOGSTMT_DDL:
             className = CLASS_DDL;
-            class = LOG_DDL;
+            logClass = LOG_DDL;
 
             /* Identify role statements */
             switch (stackItem->auditEvent.commandTag)
@@ -643,7 +652,7 @@ log_audit_event(AuditEventStackItem *stackItem)
                             passwordPos = (passwordToken - commandStr) +
                                           strlen(TOKEN_PASSWORD);
 
-                            commandStr = palloc(passwordPos + 1 +
+                            commandStr = (char *) palloc(passwordPos + 1 +
                                                 strlen(TOKEN_REDACTED) + 1);
 
                             strncpy(commandStr,
@@ -670,7 +679,7 @@ log_audit_event(AuditEventStackItem *stackItem)
                 case T_AlterRoleSetStmt:
                 case T_AlterDefaultPrivilegesStmt:
                     className = CLASS_ROLE;
-                    class = LOG_ROLE;
+                    logClass = LOG_ROLE;
                     break;
 
                 /*
@@ -680,11 +689,11 @@ log_audit_event(AuditEventStackItem *stackItem)
                  */
                 case T_RenameStmt:
                 case T_DropStmt:
-                    if (stackItem->auditEvent.command == CMDTAG_ALTER_ROLE ||
-                        stackItem->auditEvent.command == CMDTAG_DROP_ROLE)
+                    if ((stackItem->auditEvent.command && strcmp(stackItem->auditEvent.command, "ALTER ROLE") == 0) ||
+                        (stackItem->auditEvent.command && strcmp(stackItem->auditEvent.command, "DROP ROLE") == 0))
                     {
                         className = CLASS_ROLE;
-                        class = LOG_ROLE;
+                        logClass = LOG_ROLE;
                     }
                     break;
 
@@ -704,13 +713,13 @@ log_audit_event(AuditEventStackItem *stackItem)
                 case T_PrepareStmt:
                 case T_PlannedStmt:
                     className = CLASS_READ;
-                    class = LOG_READ;
+                    logClass = LOG_READ;
                     break;
 
                 /* FUNCTION statements */
                 case T_DoStmt:
                     className = CLASS_FUNCTION;
-                    class = LOG_FUNCTION;
+                    logClass = LOG_FUNCTION;
                     break;
 
                 /*
@@ -719,7 +728,7 @@ log_audit_event(AuditEventStackItem *stackItem)
                  */
                 case T_VariableSetStmt:
                     className = CLASS_MISC;
-                    class = LOG_MISC_SET;
+                    logClass = LOG_MISC_SET;
                     break;
 
                 default:
@@ -739,7 +748,7 @@ log_audit_event(AuditEventStackItem *stackItem)
      *
      * If neither of these is true, return.
      */
-    if (!stackItem->auditEvent.granted && !(auditLogBitmap & class))
+    if (!stackItem->auditEvent.granted && !(auditLogBitmap & logClass))
         return;
 
     /*
@@ -769,7 +778,7 @@ log_audit_event(AuditEventStackItem *stackItem)
      * this string is everything else.
      */
     initStringInfo(&auditStr);
-    append_valid_csv(&auditStr, GetCommandTagName(stackItem->auditEvent.command));
+    append_valid_csv(&auditStr, stackItem->auditEvent.command ? stackItem->auditEvent.command : "???");
 
     appendStringInfoCharMacro(&auditStr, ',');
     append_valid_csv(&auditStr, stackItem->auditEvent.objectType);
@@ -785,7 +794,8 @@ log_audit_event(AuditEventStackItem *stackItem)
     if (auditLogStatement && !(stackItem->auditEvent.statementLogged && auditLogStatementOnce))
     {
         /* Log the command. */
-        char *commandStr = pnstrdup(stackItem->auditEvent.commandText,
+        char *commandStr = pnstrdup(stackItem->auditEvent.commandText != NULL ?
+                                    stackItem->auditEvent.commandText : "",
                                     stackItem->auditEvent.commandLen);
 
         append_valid_csv(&auditStr, commandStr);
@@ -872,7 +882,12 @@ log_audit_event(AuditEventStackItem *stackItem)
      * translatability, but we currently haven't got translation support in
      * pgaudit anyway.
      */
-    ereport(auditLogClient ? auditLogLevel : LOG_SERVER_ONLY,
+    /* The target has no errhidecontext(): suppress callbacks for this record. */
+    ErrorContextCallback *savedErrorContext = t_thrd.log_cxt.error_context_stack;
+    t_thrd.log_cxt.error_context_stack = NULL;
+    PG_TRY();
+    {
+    ereport(auditLogClient ? auditLogLevel : LOG,
             (errmsg("AUDIT: %s," INT64_FORMAT "," INT64_FORMAT ",%s,%s",
                     stackItem->auditEvent.granted ?
                     AUDIT_TYPE_OBJECT : AUDIT_TYPE_SESSION,
@@ -881,7 +896,15 @@ log_audit_event(AuditEventStackItem *stackItem)
                     className,
                     auditStr.data),
                     errhidestmt(true),
-                    errhidecontext(true)));
+                    ErrOutToClient(auditLogClient)));
+    }
+    PG_CATCH();
+    {
+        t_thrd.log_cxt.error_context_stack = savedErrorContext;
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    t_thrd.log_cxt.error_context_stack = savedErrorContext;
 
     stackItem->auditEvent.logged = true;
 
@@ -1093,7 +1116,7 @@ audit_on_any_attribute(Oid relOid,
  * Create AuditEvents for SELECT/DML operations via executor permissions checks.
  */
 static void
-log_select_dml(Oid auditOid, List *rangeTabls, List *permInfos)
+log_select_dml(Oid auditOid, List *rangeTabls)
 {
     ListCell *lr;
     bool first = true;
@@ -1107,14 +1130,14 @@ log_select_dml(Oid auditOid, List *rangeTabls, List *permInfos)
     {
         Oid relOid;
         Oid relNamespaceOid;
-        RangeTblEntry *rte = lfirst(lr);
-        const RTEPermissionInfo *perminfo;
+        RangeTblEntry *rte = (RangeTblEntry *) lfirst(lr);
+        const RangeTblEntry *perminfo;
 
         /*
-         * We only care about tables/views, which have perminfoindex set. This
-         * excludes table partitions, which do not have perminfoindex set.
+         * openGauss keeps permission bitmaps directly in RangeTblEntry. Only
+         * relation entries requiring permissions participate in auditing.
          */
-        if (rte->perminfoindex == 0)
+        if (rte->rtekind != RTE_RELATION || rte->requiredPerms == 0)
             continue;
 
         Assert(rte->rtekind == RTE_RELATION ||
@@ -1138,7 +1161,7 @@ log_select_dml(Oid auditOid, List *rangeTabls, List *permInfos)
         relOid = rte->relid;
         relNamespaceOid = get_rel_namespace(relOid);
 
-        if (!auditLogCatalog && IsCatalogNamespace(relNamespaceOid))
+        if (!auditLogCatalog && (relNamespaceOid == PG_CATALOG_NAMESPACE))
             continue;
 
         /*
@@ -1165,50 +1188,48 @@ log_select_dml(Oid auditOid, List *rangeTabls, List *permInfos)
          * rellockmode so that only true UPDATE commands (not
          * SELECT FOR UPDATE, etc.) are logged as UPDATE.
          */
-        perminfo = getRTEPermissionInfo(permInfos, rte);
+        perminfo = rte;
 
         if (perminfo->requiredPerms & ACL_INSERT)
         {
             auditEventStack->auditEvent.logStmtLevel = LOGSTMT_MOD;
             auditEventStack->auditEvent.commandTag = T_InsertStmt;
-            auditEventStack->auditEvent.command = CMDTAG_INSERT;
+            auditEventStack->auditEvent.command = "INSERT";
         }
         else if (perminfo->requiredPerms & ACL_UPDATE &&
-                 rte->rellockmode >= RowExclusiveLock)
+                 auditEventStack->auditEvent.commandTag != T_SelectStmt)
         {
             auditEventStack->auditEvent.logStmtLevel = LOGSTMT_MOD;
             auditEventStack->auditEvent.commandTag = T_UpdateStmt;
-            auditEventStack->auditEvent.command = CMDTAG_UPDATE;
+            auditEventStack->auditEvent.command = "UPDATE";
         }
         else if (perminfo->requiredPerms & ACL_DELETE)
         {
             auditEventStack->auditEvent.logStmtLevel = LOGSTMT_MOD;
             auditEventStack->auditEvent.commandTag = T_DeleteStmt;
-            auditEventStack->auditEvent.command = CMDTAG_DELETE;
+            auditEventStack->auditEvent.command = "DELETE";
         }
         else if (perminfo->requiredPerms & ACL_SELECT)
         {
             auditEventStack->auditEvent.logStmtLevel = LOGSTMT_ALL;
             auditEventStack->auditEvent.commandTag = T_SelectStmt;
-            auditEventStack->auditEvent.command = CMDTAG_SELECT;
+            auditEventStack->auditEvent.command = "SELECT";
         }
         else
         {
             auditEventStack->auditEvent.logStmtLevel = LOGSTMT_ALL;
             auditEventStack->auditEvent.commandTag = T_Invalid;
-            auditEventStack->auditEvent.command = CMDTAG_UNKNOWN;
+            auditEventStack->auditEvent.command = "???";
         }
 
         /* Use the relation type to assign object type */
         switch (rte->relkind)
         {
             case RELKIND_RELATION:
-            case RELKIND_PARTITIONED_TABLE:
                 auditEventStack->auditEvent.objectType = OBJECT_TYPE_TABLE;
                 break;
 
             case RELKIND_INDEX:
-            case RELKIND_PARTITIONED_INDEX:
                 auditEventStack->auditEvent.objectType = OBJECT_TYPE_INDEX;
                 break;
 
@@ -1352,7 +1373,7 @@ log_function_execute(Oid objectId)
      * Logging execution of all pg_catalog functions would make the log
      * unusably noisy.
      */
-    if (IsCatalogNamespace(proc->pronamespace))
+    if ((proc->pronamespace == PG_CATALOG_NAMESPACE))
     {
         ReleaseSysCache(proctup);
         return;
@@ -1370,7 +1391,7 @@ log_function_execute(Oid objectId)
     /* Log the function call */
     stackItem->auditEvent.logStmtLevel = LOGSTMT_ALL;
     stackItem->auditEvent.commandTag = T_DoStmt;
-    stackItem->auditEvent.command = CMDTAG_EXECUTE;
+    stackItem->auditEvent.command = "EXECUTE";
     stackItem->auditEvent.objectType = OBJECT_TYPE_FUNCTION;
     stackItem->auditEvent.commandText = stackItem->next->auditEvent.commandText;
     stackItem->auditEvent.commandLen = stackItem->next->auditEvent.commandLen;
@@ -1384,13 +1405,13 @@ log_function_execute(Oid objectId)
 /*
  * Hook functions
  */
-static ExecutorCheckPerms_hook_type next_ExecutorCheckPerms_hook = NULL;
-static ProcessUtility_hook_type next_ProcessUtility_hook = NULL;
-static object_access_hook_type next_object_access_hook = NULL;
-static ExecutorStart_hook_type next_ExecutorStart_hook = NULL;
+static THR_LOCAL ExecutorCheckPerms_hook_type next_ExecutorCheckPerms_hook = NULL;
+static THR_LOCAL ProcessUtility_hook_type next_ProcessUtility_hook = NULL;
+static THR_LOCAL object_access_hook_type next_object_access_hook = NULL;
+static THR_LOCAL ExecutorStart_hook_type next_ExecutorStart_hook = NULL;
 /* The following hook functions are required to get rows */
-static ExecutorRun_hook_type next_ExecutorRun_hook = NULL;
-static ExecutorEnd_hook_type next_ExecutorEnd_hook = NULL;
+static THR_LOCAL ExecutorRun_hook_type next_ExecutorRun_hook = NULL;
+static THR_LOCAL ExecutorEnd_hook_type next_ExecutorEnd_hook = NULL;
 
 /*
  * Hook ExecutorStart to get the query text and basic command type for queries
@@ -1413,38 +1434,37 @@ pgaudit_ExecutorStart_hook(QueryDesc *queryDesc, int eflags)
             case CMD_SELECT:
                 stackItem->auditEvent.logStmtLevel = LOGSTMT_ALL;
                 stackItem->auditEvent.commandTag = T_SelectStmt;
-                stackItem->auditEvent.command = CMDTAG_SELECT;
+                stackItem->auditEvent.command = "SELECT";
                 break;
 
             case CMD_INSERT:
                 stackItem->auditEvent.logStmtLevel = LOGSTMT_MOD;
                 stackItem->auditEvent.commandTag = T_InsertStmt;
-                stackItem->auditEvent.command = CMDTAG_INSERT;
+                stackItem->auditEvent.command = "INSERT";
                 break;
 
             case CMD_UPDATE:
                 stackItem->auditEvent.logStmtLevel = LOGSTMT_MOD;
                 stackItem->auditEvent.commandTag = T_UpdateStmt;
-                stackItem->auditEvent.command = CMDTAG_UPDATE;
+                stackItem->auditEvent.command = "UPDATE";
                 break;
 
             case CMD_DELETE:
                 stackItem->auditEvent.logStmtLevel = LOGSTMT_MOD;
                 stackItem->auditEvent.commandTag = T_DeleteStmt;
-                stackItem->auditEvent.command = CMDTAG_DELETE;
+                stackItem->auditEvent.command = "DELETE";
                 break;
 
             default:
                 stackItem->auditEvent.logStmtLevel = LOGSTMT_ALL;
                 stackItem->auditEvent.commandTag = T_Invalid;
-                stackItem->auditEvent.command = CMDTAG_UNKNOWN;
+                stackItem->auditEvent.command = "???";
                 break;
         }
 
         /* Initialize the audit event */
         command_text_set(&stackItem->auditEvent, queryDesc->sourceText,
-                         queryDesc->plannedstmt->stmt_location,
-                         queryDesc->plannedstmt->stmt_len);
+                         -1, 0);
         stackItem->auditEvent.paramList = copyParamList(queryDesc->params);
     }
 
@@ -1476,7 +1496,7 @@ pgaudit_ExecutorStart_hook(QueryDesc *queryDesc, int eflags)
  * Hook ExecutorCheckPerms to do session and object auditing for DML.
  */
 static bool
-pgaudit_ExecutorCheckPerms_hook(List *rangeTabls, List *permInfos, bool abort)
+pgaudit_ExecutorCheckPerms_hook(List *rangeTabls, bool abort)
 {
     Oid auditOid;
 
@@ -1493,7 +1513,7 @@ pgaudit_ExecutorCheckPerms_hook(List *rangeTabls, List *permInfos, bool abort)
             /* Check if the top item is SELECT/INSERT for CREATE TABLE AS */
             if (auditEventStack->auditEvent.commandTag == T_SelectStmt &&
                 auditEventStack->next != NULL &&
-                auditEventStack->next->auditEvent.command == CMDTAG_CREATE_TABLE_AS &&
+                (auditEventStack->next->auditEvent.command && strcmp(auditEventStack->next->auditEvent.command, "CREATE TABLE AS") == 0) &&
                 auditEventStack->auditEvent.rangeTabls != NULL)
             {
                 /*
@@ -1501,7 +1521,7 @@ pgaudit_ExecutorCheckPerms_hook(List *rangeTabls, List *permInfos, bool abort)
                  * The SELECT event for CREATE TABLE AS will be logged
                  * in pgaudit_ExecutorEnd_hook() later to get rows.
                  */
-                log_select_dml(auditOid, rangeTabls, permInfos);
+                log_select_dml(auditOid, rangeTabls);
             }
             else
             {
@@ -1511,16 +1531,15 @@ pgaudit_ExecutorCheckPerms_hook(List *rangeTabls, List *permInfos, bool abort)
                  */
                 auditEventStack->auditEvent.auditOid = auditOid;
                 auditEventStack->auditEvent.rangeTabls = rangeTabls;
-                auditEventStack->auditEvent.permInfos = permInfos;
             }
         }
         else
-            log_select_dml(auditOid, rangeTabls, permInfos);
+            log_select_dml(auditOid, rangeTabls);
     }
 
     /* Call the next hook function */
     if (next_ExecutorCheckPerms_hook &&
-        !(*next_ExecutorCheckPerms_hook) (rangeTabls, permInfos, abort))
+        !(*next_ExecutorCheckPerms_hook) (rangeTabls, abort))
         return false;
 
     return true;
@@ -1530,15 +1549,15 @@ pgaudit_ExecutorCheckPerms_hook(List *rangeTabls, List *permInfos, bool abort)
  * Hook ExecutorRun to get rows processed by the current statement.
  */
 static void
-pgaudit_ExecutorRun_hook(QueryDesc *queryDesc, ScanDirection direction, uint64 count, bool execute_once)
+pgaudit_ExecutorRun_hook(QueryDesc *queryDesc, ScanDirection direction, long count)
 {
     AuditEventStackItem *stackItem = NULL;
 
     /* Call the previous hook or standard function */
     if (next_ExecutorRun_hook)
-        next_ExecutorRun_hook(queryDesc, direction, count, execute_once);
+        next_ExecutorRun_hook(queryDesc, direction, count);
     else
-        standard_ExecutorRun(queryDesc, direction, count, execute_once);
+        standard_ExecutorRun(queryDesc, direction, count);
 
     if (auditLogRows && !internalStatement)
     {
@@ -1573,8 +1592,7 @@ pgaudit_ExecutorEnd_hook(QueryDesc *queryDesc)
 
             /* Log SELECT/DML audit entry */
             log_select_dml(stackItem->auditEvent.auditOid,
-                           stackItem->auditEvent.rangeTabls,
-                           stackItem->auditEvent.permInfos);
+                           stackItem->auditEvent.rangeTabls);
 
             /* Switch back to the previous auditEventStack */
             auditEventStack = auditEventStackFull;
@@ -1592,15 +1610,18 @@ pgaudit_ExecutorEnd_hook(QueryDesc *queryDesc)
  * Hook ProcessUtility to do session auditing for DDL and utility commands.
  */
 static void
-pgaudit_ProcessUtility_hook(PlannedStmt *pstmt,
-                            const char *queryString,
-                            bool readOnlyTree,
-                            ProcessUtilityContext context,
-                            ParamListInfo params,
-                            QueryEnvironment *queryEnv,
+pgaudit_ProcessUtility_hook(processutility_context *utilityContext,
                             DestReceiver *dest,
-                            QueryCompletion *qc)
+#ifdef PGXC
+                            bool sentToRemote,
+#endif
+                            char *completionTag,
+                            ProcessUtilityContext context,
+                            bool isCTAS)
 {
+    Node *utilityStmt = utilityContext->parse_tree;
+    const char *queryString = utilityContext->query_string;
+    ParamListInfo params = utilityContext->params;
     AuditEventStackItem *stackItem = NULL;
     int64 stackId = 0;
 
@@ -1608,7 +1629,7 @@ pgaudit_ProcessUtility_hook(PlannedStmt *pstmt,
      * Don't audit substatements.  All the substatements we care about should
      * be covered by the event triggers.
      */
-    if (context <= PROCESS_UTILITY_QUERY && !IsAbortedTransactionBlockState())
+    if ((context <= PROCESS_UTILITY_QUERY || isCTAS) && !IsAbortedTransactionBlockState())
     {
         /* Process top level utility statement */
         if (context == PROCESS_UTILITY_TOPLEVEL)
@@ -1626,7 +1647,7 @@ pgaudit_ProcessUtility_hook(PlannedStmt *pstmt,
                     if (nextItem->auditEvent.commandTag != T_SelectStmt &&
                         nextItem->auditEvent.commandTag != T_VariableShowStmt &&
                         nextItem->auditEvent.commandTag != T_ExplainStmt &&
-                        nextItem->auditEvent.commandTag != T_CallStmt)
+                        nextItem->auditEvent.commandTag != T_DolphinCallStmt)
                     {
                         elog(ERROR, "pgaudit stack is not empty");
                     }
@@ -1637,17 +1658,23 @@ pgaudit_ProcessUtility_hook(PlannedStmt *pstmt,
             }
 
             stackItem = stack_push();
+            MemoryContext old = MemoryContextSwitchTo(stackItem->contextAudit);
             stackItem->auditEvent.paramList = copyParamList(params);
+            MemoryContextSwitchTo(old);
         }
         else
             stackItem = stack_push();
 
+        /* CTAS and transaction commands can destroy their transient contexts. */
+        MemoryContextSetParent(stackItem->contextAudit, u_sess->top_mem_cxt);
         stackId = stackItem->stackId;
-        stackItem->auditEvent.logStmtLevel = GetCommandLogLevel(pstmt->utilityStmt);
-        stackItem->auditEvent.commandTag = nodeTag(pstmt->utilityStmt);
-        stackItem->auditEvent.command = CreateCommandTag(pstmt->utilityStmt);
+        stackItem->auditEvent.logStmtLevel = GetCommandLogLevel(utilityStmt);
+        stackItem->auditEvent.commandTag = nodeTag(utilityStmt);
+        stackItem->auditEvent.createTableAs = isCTAS;
+        stackItem->auditEvent.command = isCTAS ? "CREATE TABLE AS" :
+            (IsA(utilityStmt, DoStmt) ? "DO" : CreateCommandTag(utilityStmt));
         command_text_set(&stackItem->auditEvent, queryString,
-                         pstmt->stmt_location, pstmt->stmt_len);
+                         -1, 0);
 
         /*
          * If this is a DO block log it before calling the next ProcessUtility
@@ -1680,17 +1707,26 @@ pgaudit_ProcessUtility_hook(PlannedStmt *pstmt,
             if (auditLogBitmap & LOG_MISC && !IsAbortedTransactionBlockState())
                 log_audit_event(stackItem);
 
+            MemoryContextDelete(stackItem->contextAudit);
             stackItem = NULL;
         }
     }
 
-    /* Call the standard process utility chain. */
+    PG_TRY();
+    {
+    /* Preserve the target kernel's utility hook chain and execution flags. */
     if (next_ProcessUtility_hook)
-        (*next_ProcessUtility_hook) (pstmt, queryString, readOnlyTree, context,
-                                     params, queryEnv, dest, qc);
+        next_ProcessUtility_hook(utilityContext, dest,
+#ifdef PGXC
+                                 sentToRemote,
+#endif
+                                 completionTag, context, isCTAS);
     else
-        standard_ProcessUtility(pstmt, queryString, readOnlyTree, context,
-                                params, queryEnv, dest, qc);
+        standard_ProcessUtility(utilityContext, dest,
+#ifdef PGXC
+                                sentToRemote,
+#endif
+                                completionTag, context, isCTAS);
 
     /*
      * Process the audit event if there is one.  Also check that this event
@@ -1713,6 +1749,16 @@ pgaudit_ProcessUtility_hook(PlannedStmt *pstmt,
         if (auditLogBitmap != 0 && !stackItem->auditEvent.logged)
             log_audit_event(stackItem);
     }
+    }
+    PG_CATCH();
+    {
+        if (stackItem != NULL)
+            MemoryContextDelete(stackItem->contextAudit);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    if (stackItem != NULL)
+        MemoryContextDelete(stackItem->contextAudit);
 }
 
 /*
@@ -1786,6 +1832,7 @@ pgaudit_ddl_command_end(PG_FUNCTION_ARGS)
     auditEventStack->auditEvent.commandTag =
         nodeTag(eventData->parsetree);
     auditEventStack->auditEvent.command =
+        auditEventStack->auditEvent.createTableAs ? "CREATE TABLE AS" :
         CreateCommandTag(eventData->parsetree);
 
     /* Return objects affected by the (non drop) DDL statement */
@@ -1820,7 +1867,8 @@ pgaudit_ddl_command_end(PG_FUNCTION_ARGS)
         auditEventStack->auditEvent.objectName =
             SPI_getvalue(spiTuple, spiTupDesc, 2);
         auditEventStack->auditEvent.command =
-            GetCommandTagEnum(SPI_getvalue(spiTuple, spiTupDesc, 3));
+            auditEventStack->auditEvent.createTableAs ? "CREATE TABLE AS" :
+            SPI_getvalue(spiTuple, spiTupDesc, 3);
 
         auditEventStack->auditEvent.logged = false;
 
@@ -1828,8 +1876,8 @@ pgaudit_ddl_command_end(PG_FUNCTION_ARGS)
          * Identify grant/revoke commands - these are the only non-DDL class
          * commands that should be coming through the event triggers.
          */
-        if (auditEventStack->auditEvent.command == CMDTAG_GRANT ||
-            auditEventStack->auditEvent.command == CMDTAG_REVOKE)
+        if ((auditEventStack->auditEvent.command && strcmp(auditEventStack->auditEvent.command, "GRANT") == 0) ||
+            (auditEventStack->auditEvent.command && strcmp(auditEventStack->auditEvent.command, "REVOKE") == 0))
         {
             NodeTag currentCommandTag = auditEventStack->auditEvent.commandTag;
 
@@ -1968,7 +2016,7 @@ check_pgaudit_log(char **newVal, void **extra, GucSource source)
      * Check that we recognise each token, and add it to the bitmap we're
      * building up in a newly-allocated int *f.
      */
-    if (!(flags = (int *)guc_malloc(FATAL, sizeof(int))))
+    if (!(flags = (int *)MemoryContextAlloc(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_CBB), sizeof(int))))
         return false;
 
     *flags = 0;
@@ -1977,7 +2025,7 @@ check_pgaudit_log(char **newVal, void **extra, GucSource source)
     {
         char *token = (char *) lfirst(lt);
         bool subtract = false;
-        int class;
+        int logClass;
 
         /* If token is preceded by -, then the token is subtractive */
         if (token[0] == '-')
@@ -1988,26 +2036,26 @@ check_pgaudit_log(char **newVal, void **extra, GucSource source)
 
         /* Test each token */
         if (pg_strcasecmp(token, CLASS_NONE) == 0)
-            class = LOG_NONE;
+            logClass = LOG_NONE;
         else if (pg_strcasecmp(token, CLASS_ALL) == 0)
-            class = LOG_ALL;
+            logClass = LOG_ALL;
         else if (pg_strcasecmp(token, CLASS_DDL) == 0)
-            class = LOG_DDL;
+            logClass = LOG_DDL;
         else if (pg_strcasecmp(token, CLASS_FUNCTION) == 0)
-            class = LOG_FUNCTION;
+            logClass = LOG_FUNCTION;
         else if (pg_strcasecmp(token, CLASS_MISC) == 0)
-            class = LOG_MISC | LOG_MISC_SET;
+            logClass = LOG_MISC | LOG_MISC_SET;
         else if (pg_strcasecmp(token, CLASS_MISC_SET) == 0)
-            class = LOG_MISC_SET;
+            logClass = LOG_MISC_SET;
         else if (pg_strcasecmp(token, CLASS_READ) == 0)
-            class = LOG_READ;
+            logClass = LOG_READ;
         else if (pg_strcasecmp(token, CLASS_ROLE) == 0)
-            class = LOG_ROLE;
+            logClass = LOG_ROLE;
         else if (pg_strcasecmp(token, CLASS_WRITE) == 0)
-            class = LOG_WRITE;
+            logClass = LOG_WRITE;
         else
         {
-            guc_free(flags);
+            pfree(flags);
             pfree(rawVal);
             list_free(flagRawList);
             return false;
@@ -2015,9 +2063,9 @@ check_pgaudit_log(char **newVal, void **extra, GucSource source)
 
         /* Add or subtract class bits from the log bitmap */
         if (subtract)
-            *flags &= ~class;
+            *flags &= ~logClass;
         else
-            *flags |= class;
+            *flags |= logClass;
     }
 
     pfree(rawVal);
@@ -2052,7 +2100,7 @@ check_pgaudit_log_level(char **newVal, void **extra, GucSource source)
     int *logLevel;
 
     /* Allocate memory to store the log level */
-    if (!(logLevel = (int *)guc_malloc(FATAL, sizeof(int))))
+    if (!(logLevel = (int *)MemoryContextAlloc(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_CBB), sizeof(int))))
         return false;
 
     /* Find the log level enum */
@@ -2080,7 +2128,7 @@ check_pgaudit_log_level(char **newVal, void **extra, GucSource source)
     /* Error if the log level enum is not found */
     else
     {
-        guc_free(logLevel);
+        pfree(logLevel);
         return false;
     }
 
@@ -2109,13 +2157,13 @@ void
 _PG_init(void)
 {
     /* Be sure we do initialization only once */
-    static bool inited = false;
+    static THR_LOCAL bool inited = false;
 
     if (inited)
         return;
 
     /* Must be loaded with shared_preload_libraries */
-    if (!process_shared_preload_libraries_in_progress)
+    if (!u_sess->misc_cxt.process_shared_preload_libraries_in_progress)
         ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                 errmsg("pgaudit must be loaded via shared_preload_libraries")));
 

@@ -1,3 +1,7 @@
+# Use kernel configuration when this directory is copied into openGauss/contrib.
+ifneq ($(wildcard ../../src/Makefile.global),)
+include Makefile.kernel
+else
 MAINEXT      = pgtap
 EXTENSION    = $(MAINEXT)
 EXTVERSION   = $(shell grep default_version $(MAINEXT).control | \
@@ -503,3 +507,5 @@ result-rsync:
 
 # To use this, do make print-VARIABLE_NAME
 print-%	: ; $(info $* is $(flavor $*) variable set to "$($*)") @true
+
+endif # native openGauss source-tree build

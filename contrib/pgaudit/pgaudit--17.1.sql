@@ -5,7 +5,7 @@ CREATE FUNCTION pgaudit_ddl_command_end()
 	RETURNS event_trigger
 	SECURITY DEFINER
 	SET search_path = 'pg_catalog, pg_temp'
-	LANGUAGE C
+	LANGUAGE C NOT FENCED
 	AS 'MODULE_PATHNAME', 'pgaudit_ddl_command_end';
 
 CREATE EVENT TRIGGER pgaudit_ddl_command_end
@@ -16,7 +16,7 @@ CREATE FUNCTION pgaudit_sql_drop()
 	RETURNS event_trigger
 	SECURITY DEFINER
 	SET search_path = 'pg_catalog, pg_temp'
-	LANGUAGE C
+	LANGUAGE C NOT FENCED
 	AS 'MODULE_PATHNAME', 'pgaudit_sql_drop';
 
 CREATE EVENT TRIGGER pgaudit_sql_drop

@@ -11,21 +11,33 @@
 #include "postgres.h"
 
 #include "access/heapam.h"
-#include "access/htup_details.h"
+#include "opengauss.h"
 #include "access/visibilitymap.h"
-#include "access/xloginsert.h"
+#include "access/xlog.h"
 #include "catalog/pg_type.h"
-#include "catalog/storage_xlog.h"
+#include "commands/tablecmds.h"
 #include "funcapi.h"
 #include "miscadmin.h"
-#include "storage/bufmgr.h"
+#include "storage/buf/bufmgr.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
-#include "storage/smgr.h"
+#include "storage/smgr/smgr.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
 PG_MODULE_MAGIC;
+
+extern "C" {
+Datum pg_visibility_map(PG_FUNCTION_ARGS);
+Datum pg_visibility_map_rel(PG_FUNCTION_ARGS);
+Datum pg_visibility(PG_FUNCTION_ARGS);
+Datum pg_visibility_rel(PG_FUNCTION_ARGS);
+Datum pg_visibility_map_summary(PG_FUNCTION_ARGS);
+Datum pg_check_frozen(PG_FUNCTION_ARGS);
+Datum pg_check_visible(PG_FUNCTION_ARGS);
+Datum pg_truncate_visibility_map(PG_FUNCTION_ARGS);
+}
+
 
 typedef struct vbits
 {
@@ -52,8 +64,7 @@ PG_FUNCTION_INFO_V1(pg_truncate_visibility_map);
 
 static TupleDesc pg_visibility_tupdesc(bool include_blkno, bool include_pd);
 static vbits *collect_visibility_data(Oid relid, bool include_pd);
-static corrupt_items *collect_corrupt_items(Oid relid, bool all_visible,
-											bool all_frozen);
+static corrupt_items *collect_corrupt_items(Oid relid);
 static void record_corrupt_item(corrupt_items *items, ItemPointer tid);
 static bool tuple_all_visible(HeapTuple tup, TransactionId OldestXmin,
 							  Buffer buffer);
@@ -76,7 +87,7 @@ pg_visibility_map(PG_FUNCTION_ARGS)
 	Buffer		vmbuffer = InvalidBuffer;
 	TupleDesc	tupdesc;
 	Datum		values[2];
-	bool		nulls[2] = {0};
+	bool		nulls[2] = {false, true};
 
 	rel = relation_open(relid, AccessShareLock);
 
@@ -117,7 +128,7 @@ pg_visibility(PG_FUNCTION_ARGS)
 	Page		page;
 	TupleDesc	tupdesc;
 	Datum		values[3];
-	bool		nulls[3] = {0};
+	bool		nulls[3] = {false, true, false};
 
 	rel = relation_open(relid, AccessShareLock);
 
@@ -187,7 +198,7 @@ pg_visibility_map_rel(PG_FUNCTION_ARGS)
 	if (info->next < info->count)
 	{
 		Datum		values[3];
-		bool		nulls[3] = {0};
+		bool		nulls[3] = {false, false, true};
 		HeapTuple	tuple;
 
 		values[0] = Int64GetDatum(info->next);
@@ -231,7 +242,7 @@ pg_visibility_rel(PG_FUNCTION_ARGS)
 	if (info->next < info->count)
 	{
 		Datum		values[4];
-		bool		nulls[4] = {0};
+		bool		nulls[4] = {false, false, true, false};
 		HeapTuple	tuple;
 
 		values[0] = Int64GetDatum(info->next);
@@ -263,7 +274,7 @@ pg_visibility_map_summary(PG_FUNCTION_ARGS)
 	int64		all_frozen = 0;
 	TupleDesc	tupdesc;
 	Datum		values[2];
-	bool		nulls[2] = {0};
+	bool		nulls[2] = {false, true};
 
 	rel = relation_open(relid, AccessShareLock);
 
@@ -309,28 +320,13 @@ pg_visibility_map_summary(PG_FUNCTION_ARGS)
 Datum
 pg_check_frozen(PG_FUNCTION_ARGS)
 {
-	FuncCallContext *funcctx;
-	corrupt_items *items;
-
-	if (SRF_IS_FIRSTCALL())
-	{
-		Oid			relid = PG_GETARG_OID(0);
-		MemoryContext oldcontext;
-
-		funcctx = SRF_FIRSTCALL_INIT();
-		oldcontext = MemoryContextSwitchTo(funcctx->multi_call_memory_ctx);
-		/* collect_corrupt_items will verify the relkind */
-		funcctx->user_fctx = collect_corrupt_items(relid, false, true);
-		MemoryContextSwitchTo(oldcontext);
-	}
-
-	funcctx = SRF_PERCALL_SETUP();
-	items = (corrupt_items *) funcctx->user_fctx;
-
-	if (items->next < items->count)
-		SRF_RETURN_NEXT(funcctx, PointerGetDatum(&items->tids[items->next++]));
-
-	SRF_RETURN_DONE(funcctx);
+    Relation rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
+    check_relation_relkind(rel);
+    relation_close(rel, AccessShareLock);
+    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+        errmsg("openGauss visibility maps do not store an all-frozen bit"),
+        errhint("pg_check_frozen cannot check a flag that the storage engine does not maintain.")));
+    PG_RETURN_NULL();
 }
 
 /*
@@ -352,7 +348,7 @@ pg_check_visible(PG_FUNCTION_ARGS)
 		funcctx = SRF_FIRSTCALL_INIT();
 		oldcontext = MemoryContextSwitchTo(funcctx->multi_call_memory_ctx);
 		/* collect_corrupt_items will verify the relkind */
-		funcctx->user_fctx = collect_corrupt_items(relid, true, false);
+		funcctx->user_fctx = collect_corrupt_items(relid);
 		MemoryContextSwitchTo(oldcontext);
 	}
 
@@ -371,69 +367,37 @@ pg_check_visible(PG_FUNCTION_ARGS)
  * provides users with a way to do it that is cleaner than shutting down the
  * server and removing files by hand.
  *
- * This is a cut-down version of RelationTruncate.
+ * openGauss logs zero VM page images before truncating the VM fork only.
  */
 Datum
 pg_truncate_visibility_map(PG_FUNCTION_ARGS)
 {
-	Oid			relid = PG_GETARG_OID(0);
-	Relation	rel;
-	ForkNumber	fork;
-	BlockNumber block;
-
-	rel = relation_open(relid, AccessExclusiveLock);
-
-	/* Only some relkinds have a visibility map */
-	check_relation_relkind(rel);
-
-	/* Forcibly reset cached file size */
-	RelationGetSmgr(rel)->smgr_cached_nblocks[VISIBILITYMAP_FORKNUM] = InvalidBlockNumber;
-
-	block = visibilitymap_prepare_truncate(rel, 0);
-	if (BlockNumberIsValid(block))
-	{
-		fork = VISIBILITYMAP_FORKNUM;
-		smgrtruncate(RelationGetSmgr(rel), &fork, 1, &block);
-	}
-
-	if (RelationNeedsWAL(rel))
-	{
-		xl_smgr_truncate xlrec;
-
-		xlrec.blkno = 0;
-		xlrec.rlocator = rel->rd_locator;
-		xlrec.flags = SMGR_TRUNCATE_VM;
-
-		XLogBeginInsert();
-		XLogRegisterData((char *) &xlrec, sizeof(xlrec));
-
-		XLogInsert(RM_SMGR_ID, XLOG_SMGR_TRUNCATE | XLR_SPECIAL_REL_UPDATE);
-	}
-
-	/*
-	 * Release the lock right away, not at commit time.
-	 *
-	 * It would be a problem to release the lock prior to commit if this
-	 * truncate operation sends any transactional invalidation messages. Other
-	 * backends would potentially be able to lock the relation without
-	 * processing them in the window of time between when we release the lock
-	 * here and when we sent the messages at our eventual commit.  However,
-	 * we're currently only sending a non-transactional smgr invalidation,
-	 * which will have been posted to shared memory immediately from within
-	 * smgr_truncate.  Therefore, there should be no race here.
-	 *
-	 * The reason why it's desirable to release the lock early here is because
-	 * of the possibility that someone will need to use this to blow away many
-	 * visibility map forks at once.  If we can't release the lock until
-	 * commit time, the transaction doing this will accumulate
-	 * AccessExclusiveLocks on all of those relations at the same time, which
-	 * is undesirable. However, if this turns out to be unsafe we may have no
-	 * choice...
-	 */
-	relation_close(rel, AccessExclusiveLock);
-
-	/* Nothing to return. */
-	PG_RETURN_VOID();
+    PreventCommandIfReadOnly("pg_truncate_visibility_map");
+    Relation rel = relation_open(PG_GETARG_OID(0), AccessExclusiveLock);
+    CheckTableNotInUse(rel, "pg_truncate_visibility_map");
+    check_relation_relkind(rel);
+    RelationOpenSmgr(rel);
+    if (smgrexists(rel->rd_smgr, VISIBILITYMAP_FORKNUM)) {
+        BlockNumber count = smgrnblocks(rel->rd_smgr, VISIBILITYMAP_FORKNUM);
+        /* Native SMGR truncate WAL would also truncate the heap. Instead,
+         * log zeroed VM images before physically truncating only the VM.
+         * Replay may recreate zero pages; it cannot restore stale set bits. */
+        for (BlockNumber block = 0; block < count; ++block) {
+            CHECK_FOR_INTERRUPTS();
+            Buffer buffer = ReadBufferExtended(rel, VISIBILITYMAP_FORKNUM, block, RBM_NORMAL, NULL);
+            LockBuffer(buffer, BUFFER_LOCK_EXCLUSIVE);
+            Page page = BufferGetPage(buffer);
+            START_CRIT_SECTION();
+            memset(PageGetContents(page), 0, MAPSIZE);
+            MarkBufferDirty(buffer);
+            if (RelationNeedsWAL(rel)) log_newpage_buffer(buffer, false);
+            END_CRIT_SECTION();
+            UnlockReleaseBuffer(buffer);
+        }
+        visibilitymap_truncate(rel, 0);
+    }
+    relation_close(rel, AccessExclusiveLock);
+    PG_RETURN_VOID();
 }
 
 /*
@@ -451,7 +415,7 @@ pg_visibility_tupdesc(bool include_blkno, bool include_pd)
 		++maxattr;
 	if (include_pd)
 		++maxattr;
-	tupdesc = CreateTemplateTupleDesc(maxattr);
+	tupdesc = CreateTemplateTupleDesc(maxattr, false);
 	if (include_blkno)
 		TupleDescInitEntry(tupdesc, ++a, "blkno", INT8OID, -1, 0);
 	TupleDescInitEntry(tupdesc, ++a, "all_visible", BOOLOID, -1, 0);
@@ -485,7 +449,7 @@ collect_visibility_data(Oid relid, bool include_pd)
 	check_relation_relkind(rel);
 
 	nblocks = RelationGetNumberOfBlocks(rel);
-	info = palloc0(offsetof(vbits, bits) + nblocks);
+	info = (vbits *) palloc0(offsetof(vbits, bits) + nblocks);
 	info->next = 0;
 	info->count = nblocks;
 
@@ -558,54 +522,29 @@ collect_visibility_data(Oid relid, bool include_pd)
 static TransactionId
 GetStrictOldestNonRemovableTransactionId(Relation rel)
 {
-	RunningTransactions runningTransactions;
-
-	if (rel == NULL || rel->rd_rel->relisshared || RecoveryInProgress())
-	{
-		/* Shared relation: take into account all running xids */
-		runningTransactions = GetRunningTransactionData();
-		LWLockRelease(ProcArrayLock);
-		LWLockRelease(XidGenLock);
-		return runningTransactions->oldestRunningXid;
-	}
-	else if (!RELATION_IS_LOCAL(rel))
-	{
-		/*
-		 * Normal relation: take into account xids running within the current
-		 * database
-		 */
-		runningTransactions = GetRunningTransactionData();
-		LWLockRelease(ProcArrayLock);
-		LWLockRelease(XidGenLock);
-		return runningTransactions->oldestDatabaseRunningXid;
-	}
-	else
-	{
-		/*
-		 * For temporary relations, ComputeXidHorizons() uses only
-		 * TransamVariables->latestCompletedXid and MyProc->xid.  These two
-		 * shouldn't go backwards.  So we're fine with this horizon.
-		 */
-		return GetOldestNonRemovableTransactionId(rel);
-	}
+    TransactionId ignored;
+    if (RecoveryInProgress())
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("pg_check_visible requires a primary server on openGauss")));
+    /* Native VACUUM uses a cluster-wide horizon. This helper scans running
+     * xids across all databases, excluding xmin horizons that can move
+     * backwards, and releases its own locks. */
+    return GetOldestActiveTransactionId(&ignored);
 }
 
 /*
  * Returns a list of items whose visibility map information does not match
  * the status of the tuples on the page.
  *
- * If all_visible is passed as true, this will include all items which are
- * on pages marked as all-visible in the visibility map but which do not
+ * This includes all items on pages marked as all-visible in the visibility
+ * map which do not
  * seem to in fact be all-visible.
- *
- * If all_frozen is passed as true, this will include all items which are
- * on pages marked as all-frozen but which do not seem to in fact be frozen.
  *
  * Checks relkind of relid and will throw an error if the relation does not
  * have a VM.
  */
 static corrupt_items *
-collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
+collect_corrupt_items(Oid relid)
 {
 	Relation	rel;
 	BlockNumber nblocks;
@@ -620,8 +559,7 @@ collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
 	/* Only some relkinds have a visibility map */
 	check_relation_relkind(rel);
 
-	if (all_visible)
-		OldestXmin = GetStrictOldestNonRemovableTransactionId(rel);
+	OldestXmin = GetStrictOldestNonRemovableTransactionId(rel);
 
 	nblocks = RelationGetNumberOfBlocks(rel);
 
@@ -633,15 +571,14 @@ collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
 	 * number of entries allocated.  We'll repurpose these fields before
 	 * returning.
 	 */
-	items = palloc0(sizeof(corrupt_items));
+	items = (corrupt_items *) palloc0(sizeof(corrupt_items));
 	items->next = 0;
 	items->count = 64;
-	items->tids = palloc(items->count * sizeof(ItemPointerData));
+	items->tids = (ItemPointer) palloc(items->count * sizeof(ItemPointerData));
 
 	/* Loop over every block in the relation. */
 	for (blkno = 0; blkno < nblocks; ++blkno)
 	{
-		bool		check_frozen = false;
 		bool		check_visible = false;
 		Buffer		buffer;
 		Page		page;
@@ -652,11 +589,9 @@ collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
 		CHECK_FOR_INTERRUPTS();
 
 		/* Use the visibility map to decide whether to check this page. */
-		if (all_frozen && VM_ALL_FROZEN(rel, blkno, &vmbuffer))
-			check_frozen = true;
-		if (all_visible && VM_ALL_VISIBLE(rel, blkno, &vmbuffer))
+		if (VM_ALL_VISIBLE(rel, blkno, &vmbuffer))
 			check_visible = true;
-		if (!check_visible && !check_frozen)
+		if (!check_visible)
 			continue;
 
 		/* Read and lock the page. */
@@ -671,11 +606,9 @@ collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
 		 * The visibility map bits might have changed while we were acquiring
 		 * the page lock.  Recheck to avoid returning spurious results.
 		 */
-		if (check_frozen && !VM_ALL_FROZEN(rel, blkno, &vmbuffer))
-			check_frozen = false;
 		if (check_visible && !VM_ALL_VISIBLE(rel, blkno, &vmbuffer))
 			check_visible = false;
-		if (!check_visible && !check_frozen)
+		if (!check_visible)
 		{
 			UnlockReleaseBuffer(buffer);
 			continue;
@@ -708,6 +641,8 @@ collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
 			tuple.t_data = (HeapTupleHeader) PageGetItem(page, itemid);
 			tuple.t_len = ItemIdGetLength(itemid);
 			tuple.t_tableOid = relid;
+			tuple.t_bucketId = InvalidBktId;
+			HeapTupleCopyBaseFromPage(&tuple, page);
 
 			/*
 			 * If we're checking whether the page is all-visible, we expect
@@ -745,15 +680,6 @@ collect_corrupt_items(Oid relid, bool all_visible, bool all_frozen)
 				}
 			}
 
-			/*
-			 * If we're checking whether the page is all-frozen, we expect the
-			 * tuple to be in a state where it will never need freezing.
-			 */
-			if (check_frozen)
-			{
-				if (heap_tuple_needs_eventual_freeze(tuple.t_data))
-					record_corrupt_item(items, &tuple.t_self);
-			}
 		}
 
 		UnlockReleaseBuffer(buffer);
@@ -786,7 +712,7 @@ record_corrupt_item(corrupt_items *items, ItemPointer tid)
 	if (items->next >= items->count)
 	{
 		items->count *= 2;
-		items->tids = repalloc(items->tids,
+		items->tids = (ItemPointer) repalloc(items->tids,
 							   items->count * sizeof(ItemPointerData));
 	}
 	/* and add the new item */
@@ -814,7 +740,7 @@ tuple_all_visible(HeapTuple tup, TransactionId OldestXmin, Buffer buffer)
 	 * be set here.  So just check the xmin.
 	 */
 
-	xmin = HeapTupleHeaderGetXmin(tup->t_data);
+	xmin = HeapTupleHeaderGetXmin(BufferGetPage(buffer), tup->t_data);
 	if (!TransactionIdPrecedes(xmin, OldestXmin))
 		return false;			/* xmin not old enough for all to see */
 
@@ -828,10 +754,15 @@ tuple_all_visible(HeapTuple tup, TransactionId OldestXmin, Buffer buffer)
 static void
 check_relation_relkind(Relation rel)
 {
-	if (!RELKIND_HAS_TABLE_AM(rel->rd_rel->relkind))
-		ereport(ERROR,
-				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
-				 errmsg("relation \"%s\" is of wrong relation kind",
-						RelationGetRelationName(rel)),
-				 errdetail_relkind_not_supported(rel->rd_rel->relkind)));
+    char kind = rel->rd_rel->relkind;
+    if ((kind != RELKIND_RELATION && kind != RELKIND_TOASTVALUE && kind != RELKIND_MATVIEW) || RelationIsPartitioned(rel))
+        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
+            errmsg("relation \"%s\" has no directly addressable heap visibility map", RelationGetRelationName(rel))));
+    if (RelationIsUstoreFormat(rel) || RelationIsColStore(rel) || RelationIsSegmentTable(rel) || RELATION_OWN_BUCKET(rel))
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("pg_visibility requires a non-bucket, non-segment Astore row table"),
+            errdetail("Ustore and column stores do not maintain the PostgreSQL heap visibility map.")));
+    if (RELATION_IS_OTHER_TEMP(rel))
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot inspect another session's temporary table")));
 }

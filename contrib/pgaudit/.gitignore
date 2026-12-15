@@ -27,3 +27,6 @@ regression.out
 
 # Dependencies
 .deps
+
+# openGauss build output
+build-og/

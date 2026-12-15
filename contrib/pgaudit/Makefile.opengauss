@@ -1,0 +1,29 @@
+# Use definitions from the matching openGauss kernel build.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+OG_DEFINES_FILE ?= $(OG_SOURCE)/tmp_build/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to matching kernel CXX_DEFINES)
+endif
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv -Wno-write-strings \
+ $(OG_KERNEL_DEFINES) -I$(OG_SOURCE)/src/include -I$(OG_SOURCE)/tmp_build -I$(OG_INCLUDEDIR)
+.PHONY: all install clean
+all: $(OG_BUILD)/pgaudit.so
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/pgaudit.o: pgaudit.c Makefile.opengauss $(OG_DEFINES_FILE) $(OG_SOURCE)/tmp_build/pg_config.h | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/pgaudit.so: $(OG_BUILD)/pgaudit.o
+	$(CXX) $(LDFLAGS) -shared -o $@ $^
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/pgaudit.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 pgaudit.control pgaudit--17.1.sql pgaudit--17.0--17.1.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+	install -m 644 LICENSE $(DESTDIR)$(OG_SHAREDIR)/extension/pgaudit.LICENSE
+clean:
+	rm -rf $(OG_BUILD)
