@@ -1,0 +1,13 @@
+# SQL-only extension: use pg_config from the target openGauss installation.
+PG_CONFIG ?= pg_config
+OG_SHAREDIR ?= $(shell $(PG_CONFIG) --sharedir)
+.PHONY: all install clean
+all: build-og/pgtap--1.2.0.sql
+build-og/pgtap--1.2.0.sql: sql/pgtap.sql.in
+	mkdir -p build-og
+	sed -e 's/__OS__/linux/g' -e 's/__VERSION__/1.2/g' $< > $@
+install: all
+	install -d $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m644 pgtap.control build-og/pgtap--1.2.0.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+clean:
+	rm -rf build-og

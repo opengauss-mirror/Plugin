@@ -9,7 +9,7 @@ CREATE FUNCTION pg_visibility_map(regclass, blkno bigint,
 								  all_frozen OUT boolean)
 RETURNS record
 AS 'MODULE_PATHNAME', 'pg_visibility_map'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Show visibility map and page-level visibility information.
 CREATE FUNCTION pg_visibility(regclass, blkno bigint,
@@ -18,7 +18,7 @@ CREATE FUNCTION pg_visibility(regclass, blkno bigint,
 							  pd_all_visible OUT boolean)
 RETURNS record
 AS 'MODULE_PATHNAME', 'pg_visibility'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Show visibility map information for each block in a relation.
 CREATE FUNCTION pg_visibility_map(regclass, blkno OUT bigint,
@@ -26,7 +26,7 @@ CREATE FUNCTION pg_visibility_map(regclass, blkno OUT bigint,
 								  all_frozen OUT boolean)
 RETURNS SETOF record
 AS 'MODULE_PATHNAME', 'pg_visibility_map_rel'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Show visibility map and page-level visibility information for each block.
 CREATE FUNCTION pg_visibility(regclass, blkno OUT bigint,
@@ -35,34 +35,33 @@ CREATE FUNCTION pg_visibility(regclass, blkno OUT bigint,
 							  pd_all_visible OUT boolean)
 RETURNS SETOF record
 AS 'MODULE_PATHNAME', 'pg_visibility_rel'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Show summary of visibility map bits for a relation.
 CREATE FUNCTION pg_visibility_map_summary(regclass,
     OUT all_visible bigint, OUT all_frozen bigint)
 RETURNS record
 AS 'MODULE_PATHNAME', 'pg_visibility_map_summary'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Show tupleids of non-frozen tuples if any in all_frozen pages
 -- for a relation.
 CREATE FUNCTION pg_check_frozen(regclass, t_ctid OUT tid)
 RETURNS SETOF tid
 AS 'MODULE_PATHNAME', 'pg_check_frozen'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Show tupleids of dead tuples if any in all_visible pages for a relation.
 CREATE FUNCTION pg_check_visible(regclass, t_ctid OUT tid)
 RETURNS SETOF tid
 AS 'MODULE_PATHNAME', 'pg_check_visible'
-LANGUAGE C STRICT;
+LANGUAGE C NOT FENCED STRICT;
 
 -- Truncate the visibility map fork.
 CREATE FUNCTION pg_truncate_visibility_map(regclass)
 RETURNS void
 AS 'MODULE_PATHNAME', 'pg_truncate_visibility_map'
-LANGUAGE C STRICT
-PARALLEL UNSAFE;  -- let's not make this any more dangerous
+LANGUAGE C NOT FENCED STRICT;  -- let's not make this any more dangerous
 
 -- Don't want these to be available to public.
 REVOKE ALL ON FUNCTION pg_visibility_map(regclass, bigint) FROM PUBLIC;

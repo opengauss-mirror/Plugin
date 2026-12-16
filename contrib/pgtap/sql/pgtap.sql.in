@@ -22,6 +22,17 @@ CREATE OR REPLACE FUNCTION pgtap_version()
 RETURNS NUMERIC AS 'SELECT __VERSION__;'
 LANGUAGE SQL IMMUTABLE;
 
+-- openGauss has no temporary sequences. Counters are session-local temp tables;
+-- they roll back with savepoints, and the test runner resets them explicitly.
+CREATE OR REPLACE FUNCTION _tap_nextval(text)
+RETURNS integer AS $$
+DECLARE n integer;
+BEGIN
+    EXECUTE 'UPDATE ' || quote_ident($1) || ' SET n=n+1 RETURNING n' INTO n;
+    RETURN n;
+END;
+$$ LANGUAGE plpgsql VOLATILE STRICT;
+
 CREATE OR REPLACE FUNCTION plan( integer )
 RETURNS TEXT AS $$
 DECLARE
@@ -29,18 +40,20 @@ DECLARE
 BEGIN
     BEGIN
         EXECUTE '
-            CREATE TEMP SEQUENCE __tcache___id_seq;
+            CREATE TEMP TABLE __tcache___id_seq (n integer NOT NULL) WITH (storage_type=astore);
+            INSERT INTO __tcache___id_seq VALUES (0);
             CREATE TEMP TABLE __tcache__ (
-                id    INTEGER NOT NULL DEFAULT nextval(''__tcache___id_seq''),
+                id    INTEGER NOT NULL DEFAULT _tap_nextval(''__tcache___id_seq''),
                 label TEXT    NOT NULL,
                 value INTEGER NOT NULL,
                 note  TEXT    NOT NULL DEFAULT ''''
-            );
+            ) WITH (storage_type=astore);
             CREATE UNIQUE INDEX __tcache___key ON __tcache__(id);
             GRANT ALL ON TABLE __tcache__ TO PUBLIC;
             GRANT ALL ON TABLE __tcache___id_seq TO PUBLIC;
 
-            CREATE TEMP SEQUENCE __tresults___numb_seq;
+            CREATE TEMP TABLE __tresults___numb_seq (n integer NOT NULL) WITH (storage_type=astore);
+            INSERT INTO __tresults___numb_seq VALUES (0);
             GRANT ALL ON TABLE __tresults___numb_seq TO PUBLIC;
         ';
 
@@ -73,7 +86,7 @@ RETURNS integer AS $$
 DECLARE
     ret integer;
 BEGIN
-    EXECUTE 'SELECT value FROM __tcache__ WHERE label = ' || quote_literal($1) || ' LIMIT 1' INTO ret;
+    EXECUTE 'SELECT (' || 'SELECT value FROM __tcache__ WHERE label = ' || quote_literal($1) || ' LIMIT 1' || ')' INTO ret;
     RETURN ret;
 END;
 $$ LANGUAGE plpgsql strict;
@@ -83,9 +96,9 @@ RETURNS integer[] AS $$
 DECLARE
     ret integer[];
 BEGIN
-    EXECUTE 'SELECT ARRAY[id, value] FROM __tcache__ WHERE label = ' ||
+    EXECUTE 'SELECT (' || 'SELECT ARRAY[id, value] FROM __tcache__ WHERE label = ' ||
     quote_literal($1) || ' AND id = (SELECT MAX(id) FROM __tcache__ WHERE label = ' ||
-    quote_literal($1) || ') LIMIT 1' INTO ret;
+    quote_literal($1) || ') LIMIT 1' || ')' INTO ret;
     RETURN ret;
 EXCEPTION WHEN undefined_table THEN
    RAISE EXCEPTION 'You tried to run a test without a plan! Gotta have a plan';
@@ -97,8 +110,8 @@ RETURNS integer AS $$
 DECLARE
     ret integer;
 BEGIN
-    EXECUTE 'SELECT MAX(id) FROM __tcache__ WHERE label = ' ||
-    quote_literal($1) || ' AND value = ' || $2 INTO ret;
+    EXECUTE 'SELECT (' || 'SELECT MAX(id) FROM __tcache__ WHERE label = ' ||
+    quote_literal($1) || ' AND value = ' || $2 || ')' INTO ret;
     RETURN ret;
 END;
 $$ LANGUAGE plpgsql strict;
@@ -108,7 +121,7 @@ RETURNS text AS $$
 DECLARE
     ret text;
 BEGIN
-    EXECUTE 'SELECT note FROM __tcache__ WHERE label = ' || quote_literal($1) || ' LIMIT 1' INTO ret;
+    EXECUTE 'SELECT (' || 'SELECT note FROM __tcache__ WHERE label = ' || quote_literal($1) || ' LIMIT 1' || ')' INTO ret;
     RETURN ret;
 END;
 $$ LANGUAGE plpgsql strict;
@@ -118,7 +131,7 @@ RETURNS text AS $$
 DECLARE
     ret text;
 BEGIN
-    EXECUTE 'SELECT note FROM __tcache__ WHERE id = ' || $1 || ' LIMIT 1' INTO ret;
+    EXECUTE 'SELECT (' || 'SELECT note FROM __tcache__ WHERE id = ' || $1 || ' LIMIT 1' || ')' INTO ret;
     RETURN ret;
 END;
 $$ LANGUAGE plpgsql strict;
@@ -171,7 +184,7 @@ CREATE OR REPLACE FUNCTION add_result ( bool, bool, text, text, text )
 RETURNS integer AS $$
 BEGIN
     IF NOT $1 THEN PERFORM _set('failed', _get('failed') + 1); END IF;
-    RETURN nextval('__tresults___numb_seq');
+    RETURN _tap_nextval('__tresults___numb_seq');
 END;
 $$ LANGUAGE plpgsql;
 
@@ -290,7 +303,7 @@ BEGIN
     RETURN (CASE aok WHEN TRUE THEN '' ELSE 'not ' END)
            || 'ok ' || _set( 'curr_test', test_num )
            || CASE descr WHEN '' THEN '' ELSE COALESCE( ' - ' || substr(diag( descr ), 3), '' ) END
-           || COALESCE( ' ' || diag( 'TODO ' || todo_why ), '')
+           || CASE WHEN todo_why IS NULL THEN '' ELSE ' ' || diag('TODO ' || todo_why) END
            || CASE aok WHEN TRUE THEN '' ELSE E'\n' ||
                 diag('Failed ' ||
                 CASE WHEN todo_why IS NULL THEN '' ELSE '(TODO) ' END ||
@@ -306,7 +319,7 @@ RETURNS TEXT AS $$
     SELECT ok( $1, NULL );
 $$ LANGUAGE SQL;
 
-CREATE OR REPLACE FUNCTION is (anyelement, anyelement, text)
+CREATE OR REPLACE FUNCTION "is" (anyelement, anyelement, text)
 RETURNS TEXT AS $$
 DECLARE
     result BOOLEAN;
@@ -322,9 +335,9 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE OR REPLACE FUNCTION is (anyelement, anyelement)
+CREATE OR REPLACE FUNCTION "is" (anyelement, anyelement)
 RETURNS TEXT AS $$
-    SELECT is( $1, $2, NULL);
+    SELECT "is"( $1, $2, NULL);
 $$ LANGUAGE SQL;
 
 CREATE OR REPLACE FUNCTION isnt (anyelement, anyelement, text)
@@ -351,14 +364,14 @@ CREATE OR REPLACE FUNCTION _alike ( BOOLEAN, ANYELEMENT, TEXT, TEXT )
 RETURNS TEXT AS $$
 DECLARE
     result ALIAS FOR $1;
-    got    ALIAS FOR $2;
+
     rx     ALIAS FOR $3;
     descr  ALIAS FOR $4;
     output TEXT;
 BEGIN
     output := ok( result, descr );
     RETURN output || CASE result WHEN TRUE THEN '' ELSE E'\n' || diag(
-           '                  ' || COALESCE( quote_literal(got), 'NULL' ) ||
+           '                  ' || COALESCE( quote_literal($2), 'NULL' ) ||
        E'\n   doesn''t match: ' || COALESCE( quote_literal(rx), 'NULL' )
     ) END;
 END;
@@ -408,14 +421,14 @@ CREATE OR REPLACE FUNCTION _unalike ( BOOLEAN, ANYELEMENT, TEXT, TEXT )
 RETURNS TEXT AS $$
 DECLARE
     result ALIAS FOR $1;
-    got    ALIAS FOR $2;
+
     rx     ALIAS FOR $3;
     descr  ALIAS FOR $4;
     output TEXT;
 BEGIN
     output := ok( result, descr );
     RETURN output || CASE result WHEN TRUE THEN '' ELSE E'\n' || diag(
-           '                  ' || COALESCE( quote_literal(got), 'NULL' ) ||
+           '                  ' || COALESCE( quote_literal($2), 'NULL' ) ||
         E'\n         matches: ' || COALESCE( quote_literal(rx), 'NULL' )
     ) END;
 END;
@@ -464,23 +477,23 @@ $$ LANGUAGE SQL;
 CREATE OR REPLACE FUNCTION cmp_ok (anyelement, text, anyelement, text)
 RETURNS TEXT AS $$
 DECLARE
-    have   ALIAS FOR $1;
+
     op     ALIAS FOR $2;
-    want   ALIAS FOR $3;
+
     descr  ALIAS FOR $4;
     result BOOLEAN;
     output TEXT;
 BEGIN
     EXECUTE 'SELECT ' ||
-            COALESCE(quote_literal( have ), 'NULL') || '::' || pg_typeof(have) || ' '
+            COALESCE(quote_literal( $1 ), 'NULL') || '::' || pg_typeof($1) || ' '
             || op || ' ' ||
-            COALESCE(quote_literal( want ), 'NULL') || '::' || pg_typeof(want)
+            COALESCE(quote_literal( $3 ), 'NULL') || '::' || pg_typeof($3)
        INTO result;
     output := ok( COALESCE(result, FALSE), descr );
     RETURN output || CASE result WHEN TRUE THEN '' ELSE E'\n' || diag(
-           '    ' || COALESCE( quote_literal(have), 'NULL' ) ||
+           '    ' || COALESCE( quote_literal($1), 'NULL' ) ||
            E'\n        ' || op ||
-           E'\n    ' || COALESCE( quote_literal(want), 'NULL' )
+           E'\n    ' || COALESCE( quote_literal($3), 'NULL' )
     ) END;
 END;
 $$ LANGUAGE plpgsql;
@@ -675,7 +688,7 @@ BEGIN
            '      caught: no exception' ||
         E'\n      wanted: ' || COALESCE( errcode, 'an exception' )
     );
-EXCEPTION WHEN OTHERS OR ASSERT_FAILURE THEN
+EXCEPTION WHEN OTHERS OR SQLSTATE 'P0004' THEN
     IF (errcode IS NULL OR SQLSTATE = errcode)
         AND ( errmsg IS NULL OR SQLERRM = errmsg)
     THEN
@@ -749,13 +762,13 @@ RETURNS TEXT AS $$
                COALESCE( NULLIF($1, '') || ': ', '' ) || COALESCE( NULLIF($2, ''), '' ),
                'NO ERROR FOUND'
            )
-        || COALESCE(E'\n        DETAIL:     ' || nullif($3, ''), '')
-        || COALESCE(E'\n        HINT:       ' || nullif($4, ''), '')
-        || COALESCE(E'\n        SCHEMA:     ' || nullif($6, ''), '')
-        || COALESCE(E'\n        TABLE:      ' || nullif($7, ''), '')
-        || COALESCE(E'\n        COLUMN:     ' || nullif($8, ''), '')
-        || COALESCE(E'\n        CONSTRAINT: ' || nullif($9, ''), '')
-        || COALESCE(E'\n        TYPE:       ' || nullif($10, ''), '')
+        || CASE WHEN NULLIF($3, '') IS NULL THEN '' ELSE E'\n        DETAIL:     ' || $3 END
+        || CASE WHEN NULLIF($4, '') IS NULL THEN '' ELSE E'\n        HINT:       ' || $4 END
+        || CASE WHEN NULLIF($6, '') IS NULL THEN '' ELSE E'\n        SCHEMA:     ' || $6 END
+        || CASE WHEN NULLIF($7, '') IS NULL THEN '' ELSE E'\n        TABLE:      ' || $7 END
+        || CASE WHEN NULLIF($8, '') IS NULL THEN '' ELSE E'\n        COLUMN:     ' || $8 END
+        || CASE WHEN NULLIF($9, '') IS NULL THEN '' ELSE E'\n        CONSTRAINT: ' || $9 END
+        || CASE WHEN NULLIF($10, '') IS NULL THEN '' ELSE E'\n        TYPE:       ' || $10 END
         -- We need to manually indent all the context lines
         || COALESCE(E'\n        CONTEXT:\n'
                || regexp_replace(NULLIF( $5, ''), '^', '            ', 'gn'
@@ -779,17 +792,12 @@ DECLARE
 BEGIN
     EXECUTE code;
     RETURN ok( TRUE, descr );
-EXCEPTION WHEN OTHERS OR ASSERT_FAILURE THEN
+EXCEPTION WHEN OTHERS OR SQLSTATE 'P0004' THEN
     -- There should have been no exception.
     GET STACKED DIAGNOSTICS
         detail  = PG_EXCEPTION_DETAIL,
         hint    = PG_EXCEPTION_HINT,
-        context = PG_EXCEPTION_CONTEXT,
-        schname = SCHEMA_NAME,
-        tabname = TABLE_NAME,
-        colname = COLUMN_NAME,
-        chkname = CONSTRAINT_NAME,
-        typname = PG_DATATYPE_NAME;
+        context = PG_EXCEPTION_CONTEXT; -- Native diagnostics omit structured object names.
     RETURN ok( FALSE, descr ) || E'\n' || diag(
            '    died: ' || _error_diag(SQLSTATE, SQLERRM, detail, hint, context, schname, tabname, colname, chkname, typname)
     );
@@ -817,7 +825,7 @@ BEGIN
     act_time := extract( millisecond from timeofday()::timestamptz - starts_at::timestamptz);
     IF act_time < max_time THEN RETURN ok(TRUE, descr); END IF;
     RETURN ok( FALSE, descr ) || E'\n' || diag(
-           '      runtime: ' || act_time || ' ms' ||
+           '      runtime: ' || CASE WHEN act_time>0 AND act_time<1 THEN '0' ELSE '' END || act_time || ' ms' ||
         E'\n      exceeds: ' || max_time || ' ms'
     );
 END;
@@ -866,7 +874,7 @@ BEGIN
     -- Ensure that offset skips the bottom X% of runs, or set it to 0
     SELECT GREATEST((offset_percent * iterations)::int, 0) INTO offset_it;
     -- Ensure that with limit the query to returning only the middle X% of runs
-    SELECT GREATEST((return_percent * iterations)::int, 1) INTO limit_it;
+    SELECT (SELECT GREATEST((return_percent * iterations)::int, 1)) INTO limit_it;
 
     FOR a_time IN SELECT times[i]
 		  FROM generate_series(array_lower(times, 1), array_upper(times, 1)) i
@@ -891,7 +899,7 @@ DECLARE
 BEGIN
   SELECT avg(a_time) FROM _time_trials(query, iterations, 0.8) t1 INTO avg_time;
   IF abs(avg_time - expected_avg) < within THEN RETURN ok(TRUE, descr); END IF;
-  RETURN ok(FALSE, descr) || E'\n' || diag(' average runtime: ' || avg_time || ' ms'
+  RETURN ok(FALSE, descr) || E'\n' || diag(' average runtime: ' || CASE WHEN avg_time>0 AND avg_time<1 THEN '0' ELSE '' END || avg_time || ' ms'
      || E'\n desired average: ' || expected_avg || ' +/- ' || within || ' ms'
     );
 END;
@@ -983,7 +991,7 @@ RETURNS BOOLEAN AS $$
         SELECT true
           FROM pg_catalog.pg_namespace n
           JOIN pg_catalog.pg_class c ON n.oid = c.relnamespace
-         WHERE c.relkind = ANY($1)
+         WHERE (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
            AND n.nspname = $2
            AND c.relname = $3
     );
@@ -994,7 +1002,7 @@ RETURNS BOOLEAN AS $$
     SELECT EXISTS(
         SELECT true
           FROM pg_catalog.pg_class c
-         WHERE c.relkind = ANY($1)
+         WHERE (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
            AND pg_catalog.pg_table_is_visible(c.oid)
            AND c.relname = $2
     );
@@ -1657,10 +1665,10 @@ DECLARE
 BEGIN
     -- Function, cast, or special SQL syntax.
     IF $1 ~ '^[^'']+[(]' OR $1 ~ '[)]::[^'']+$' OR $1 = ANY('{CURRENT_CATALOG,CURRENT_ROLE,CURRENT_SCHEMA,CURRENT_USER,SESSION_USER,USER,CURRENT_DATE,CURRENT_TIME,CURRENT_TIMESTAMP,LOCALTIME,LOCALTIMESTAMP}') THEN
-        RETURN is( $1, $3, $4 );
+        RETURN "is"( $1, $3, $4 );
     END IF;
 
-    EXECUTE 'SELECT is('
+    EXECUTE 'SELECT "is"('
              || COALESCE($1, 'NULL' || '::' || $2) || '::' || $2 || ', '
              || COALESCE(quote_literal($3), 'NULL') || '::' || $2 || ', '
              || COALESCE(quote_literal($4), 'NULL')
@@ -1986,13 +1994,13 @@ $$ LANGUAGE sql;
 -- col_is_pk( schema, table, column, description )
 CREATE OR REPLACE FUNCTION col_is_pk ( NAME, NAME, NAME[], TEXT )
 RETURNS TEXT AS $$
-    SELECT is( _ckeys( $1, $2, 'p' ), $3, $4 );
+    SELECT "is"( _ckeys( $1, $2, 'p' ), $3, $4 );
 $$ LANGUAGE sql;
 
 -- col_is_pk( table, column, description )
 CREATE OR REPLACE FUNCTION col_is_pk ( NAME, NAME[], TEXT )
 RETURNS TEXT AS $$
-    SELECT is( _ckeys( $1, 'p' ), $2, $3 );
+    SELECT "is"( _ckeys( $1, 'p' ), $2, $3 );
 $$ LANGUAGE sql;
 
 -- col_is_pk( table, column[] )
@@ -2157,12 +2165,12 @@ BEGIN
     END IF;
 
     -- Try to show the columns.
-    SELECT ARRAY(
+    SELECT (SELECT ARRAY(
         SELECT _ident_array_to_string(fk_columns, ', ')
           FROM pg_all_foreign_keys
          WHERE fk_table_name  = $1
          ORDER BY fk_columns
-    ) INTO names;
+    )) INTO names;
 
     IF NAMES[1] IS NOT NULL THEN
         RETURN fail($3) || E'\n' || diag(
@@ -2410,21 +2418,18 @@ $$ LANGUAGE sql;
 CREATE OR REPLACE FUNCTION fk_ok ( NAME, NAME, NAME[], NAME, NAME, NAME[], TEXT )
 RETURNS TEXT AS $$
 DECLARE
-    sch  name;
-    tab  name;
-    cols name[];
+    fk record;
 BEGIN
     SELECT pk_schema_name, pk_table_name, pk_columns
-      FROM pg_all_foreign_keys
-      WHERE fk_schema_name = $1
+      FROM (SELECT 1) seed LEFT JOIN pg_all_foreign_keys ON fk_schema_name = $1
         AND fk_table_name  = $2
         AND fk_columns     = $3
-      INTO sch, tab, cols;
+      INTO fk;
 
-    RETURN is(
+    RETURN "is"(
         -- have
         quote_ident($1) || '.' || quote_ident($2) || '(' || _ident_array_to_string( $3, ', ' )
-        || ') REFERENCES ' || COALESCE ( sch || '.' || tab || '(' || _ident_array_to_string( cols, ', ' ) || ')', 'NOTHING' ),
+        || ') REFERENCES ' || COALESCE ( fk.pk_schema_name || '.' || fk.pk_table_name || '(' || _ident_array_to_string( fk.pk_columns, ', ' ) || ')', 'NOTHING' ),
         -- want
         quote_ident($1) || '.' || quote_ident($2) || '(' || _ident_array_to_string( $3, ', ' )
         || ') REFERENCES ' ||
@@ -2438,20 +2443,17 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION fk_ok ( NAME, NAME[], NAME, NAME[], TEXT )
 RETURNS TEXT AS $$
 DECLARE
-    tab  name;
-    cols name[];
+    fk record;
 BEGIN
     SELECT pk_table_name, pk_columns
-      FROM pg_all_foreign_keys
-     WHERE fk_table_name = $1
+      FROM (SELECT 1) seed LEFT JOIN pg_all_foreign_keys ON fk_table_name = $1
        AND fk_columns    = $2
-       AND pg_catalog.pg_table_is_visible(fk_table_oid)
-      INTO tab, cols;
+       AND pg_catalog.pg_table_is_visible(fk_table_oid) INTO fk;
 
-    RETURN is(
+    RETURN "is"(
         -- have
         $1 || '(' || _ident_array_to_string( $2, ', ' )
-        || ') REFERENCES ' || COALESCE( tab || '(' || _ident_array_to_string( cols, ', ' ) || ')', 'NOTHING'),
+        || ') REFERENCES ' || COALESCE( fk.pk_table_name || '(' || _ident_array_to_string( fk.pk_columns, ', ' ) || ')', 'NOTHING'),
         -- want
         $1 || '(' || _ident_array_to_string( $2, ', ' )
         || ') REFERENCES ' ||
@@ -2514,15 +2516,9 @@ $$ LANGUAGE sql;
  */
 CREATE OR REPLACE FUNCTION _prokind( p_oid oid )
 RETURNS "char" AS $$
-BEGIN
-    IF pg_version_num() >= 110000 THEN
-        RETURN prokind FROM pg_catalog.pg_proc WHERE oid = p_oid;
-    ELSE
-        RETURN CASE WHEN proisagg THEN 'a' WHEN proiswindow THEN 'w' ELSE 'f' END
-            FROM pg_catalog.pg_proc WHERE oid = p_oid;
-    END IF;
-END;
-$$ LANGUAGE plpgsql STABLE;
+    SELECT CASE WHEN proisagg THEN 'a' WHEN proiswindow THEN 'w' ELSE prokind END
+      FROM pg_catalog.pg_proc WHERE oid=p_oid;
+$$ LANGUAGE SQL STABLE;
 
 CREATE OR REPLACE VIEW tap_funky
  AS SELECT p.oid         AS oid,
@@ -2848,7 +2844,7 @@ BEGIN
             || diag( 'Index ' || quote_ident($3) || ' ON ' || quote_ident($1) || '.' || quote_ident($2) || ' not found');
     END IF;
 
-    RETURN is(
+    RETURN "is"(
         quote_ident($3) || ' ON ' || quote_ident($1) || '.' || quote_ident($2) || '(' || array_to_string( index_cols, ', ' ) || ')',
         quote_ident($3) || ' ON ' || quote_ident($1) || '.' || quote_ident($2) || '(' || array_to_string( $4, ', ' ) || ')',
         $5
@@ -2887,7 +2883,7 @@ BEGIN
             || diag( 'Index ' || quote_ident($2) || ' ON ' || quote_ident($1) || ' not found');
     END IF;
 
-    RETURN is(
+    RETURN "is"(
         quote_ident($2) || ' ON ' || quote_ident($1) || '(' || array_to_string( index_cols, ', ' ) || ')',
         quote_ident($2) || ' ON ' || quote_ident($1) || '(' || array_to_string( $3, ', ' ) || ')',
         $4
@@ -3112,13 +3108,12 @@ RETURNS TEXT AS $$
 DECLARE
     res boolean;
 BEGIN
-    SELECT x.indisunique
+    SELECT (SELECT x.indisunique
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ci ON ci.oid = x.indexrelid
       JOIN pg_catalog.pg_class ct ON ct.oid = x.indrelid
      WHERE ci.relname = $1
-       AND pg_catalog.pg_table_is_visible(ct.oid)
-      INTO res;
+       AND pg_catalog.pg_table_is_visible(ct.oid)) INTO res;
 
       RETURN ok(
           COALESCE(res, false),
@@ -3133,15 +3128,14 @@ RETURNS TEXT AS $$
 DECLARE
     res boolean;
 BEGIN
-    SELECT x.indisprimary
+    SELECT (SELECT x.indisprimary
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ct    ON ct.oid = x.indrelid
       JOIN pg_catalog.pg_class ci    ON ci.oid = x.indexrelid
       JOIN pg_catalog.pg_namespace n ON n.oid = ct.relnamespace
      WHERE ct.relname = $2
        AND ci.relname = $3
-       AND n.nspname  = $1
-      INTO res;
+       AND n.nspname  = $1) INTO res;
 
       RETURN ok( COALESCE(res, false), $4 );
 END;
@@ -3184,13 +3178,12 @@ RETURNS TEXT AS $$
 DECLARE
     res boolean;
 BEGIN
-    SELECT x.indisprimary
+    SELECT (SELECT x.indisprimary
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ci ON ci.oid = x.indexrelid
       JOIN pg_catalog.pg_class ct ON ct.oid = x.indrelid
      WHERE ci.relname = $1
-       AND pg_catalog.pg_table_is_visible(ct.oid)
-      INTO res;
+       AND pg_catalog.pg_table_is_visible(ct.oid)) INTO res;
 
       RETURN ok(
           COALESCE(res, false),
@@ -3205,15 +3198,14 @@ RETURNS TEXT AS $$
 DECLARE
     res boolean;
 BEGIN
-    SELECT x.indisclustered
+    SELECT (SELECT x.indisclustered
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ct    ON ct.oid = x.indrelid
       JOIN pg_catalog.pg_class ci    ON ci.oid = x.indexrelid
       JOIN pg_catalog.pg_namespace n ON n.oid = ct.relnamespace
      WHERE ct.relname = $2
        AND ci.relname = $3
-       AND n.nspname  = $1
-      INTO res;
+       AND n.nspname  = $1) INTO res;
 
       RETURN ok( COALESCE(res, false), $4 );
 END;
@@ -3256,11 +3248,10 @@ RETURNS TEXT AS $$
 DECLARE
     res boolean;
 BEGIN
-    SELECT x.indisclustered
+    SELECT (SELECT x.indisclustered
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ci ON ci.oid = x.indexrelid
-     WHERE ci.relname = $1
-      INTO res;
+     WHERE ci.relname = $1) INTO res;
 
       RETURN ok(
           COALESCE(res, false),
@@ -3275,7 +3266,7 @@ RETURNS TEXT AS $$
 DECLARE
     aname name;
 BEGIN
-    SELECT am.amname
+    SELECT (SELECT am.amname
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ct    ON ct.oid = x.indrelid
       JOIN pg_catalog.pg_class ci    ON ci.oid = x.indexrelid
@@ -3283,10 +3274,9 @@ BEGIN
       JOIN pg_catalog.pg_am am       ON ci.relam = am.oid
      WHERE ct.relname = $2
        AND ci.relname = $3
-       AND n.nspname  = $1
-      INTO aname;
+       AND n.nspname  = $1) INTO aname;
 
-      return is( aname, $4, $5 );
+      return "is"( aname, $4, $5 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -3314,7 +3304,7 @@ BEGIN
        AND ci.relname = $2
       INTO aname;
 
-      return is(
+      return "is"(
           aname, $3,
           'Index ' || quote_ident($2) || ' should be a ' || quote_ident($3) || ' index'
       );
@@ -3327,14 +3317,13 @@ RETURNS TEXT AS $$
 DECLARE
     aname name;
 BEGIN
-    SELECT am.amname
+    SELECT (SELECT am.amname
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class ci ON ci.oid = x.indexrelid
       JOIN pg_catalog.pg_am am    ON ci.relam = am.oid
-     WHERE ci.relname = $1
-      INTO aname;
+     WHERE ci.relname = $1) INTO aname;
 
-      return is(
+      return "is"(
           aname, $2,
           'Index ' || quote_ident($1) || ' should be a ' || quote_ident($2) || ' index'
       );
@@ -3437,7 +3426,7 @@ BEGIN
        AND t.tgname   = $3
       INTO pname;
 
-    RETURN is( pname, quote_ident($4) || '.' || quote_ident($5), $6 );
+    RETURN "is"( pname, quote_ident($4) || '.' || quote_ident($5), $6 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -3465,7 +3454,7 @@ BEGIN
        AND pg_catalog.pg_table_is_visible(ct.oid)
       INTO pname;
 
-    RETURN is( pname, $3::text, $4 );
+    RETURN "is"( pname, $3::text, $4 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -3748,7 +3737,7 @@ $$ LANGUAGE sql;
 -- enum_has_labels( schema, enum, labels, description )
 CREATE OR REPLACE FUNCTION enum_has_labels( NAME, NAME, NAME[], TEXT )
 RETURNS TEXT AS $$
-    SELECT is(
+    SELECT "is"(
         ARRAY(
             SELECT e.enumlabel
               FROM pg_catalog.pg_type t
@@ -3777,7 +3766,7 @@ $$ LANGUAGE sql;
 -- enum_has_labels( enum, labels, description )
 CREATE OR REPLACE FUNCTION enum_has_labels( NAME, NAME[], TEXT )
 RETURNS TEXT AS $$
-    SELECT is(
+    SELECT "is"(
         ARRAY(
             SELECT e.enumlabel
               FROM pg_catalog.pg_type t
@@ -4215,7 +4204,7 @@ DECLARE
     have char := _get_context($1, $2);
 BEGIN
     IF have IS NOT NULL THEN
-        RETURN is( _expand_context(have), _expand_context(want), $4 );
+        RETURN "is"( _expand_context(have), _expand_context(want), $4 );
     END IF;
 
     RETURN ok( false, $4 ) || E'\n' || diag(
@@ -4566,8 +4555,8 @@ CREATE OR REPLACE FUNCTION _are ( text, name[], name[], TEXT )
 RETURNS TEXT AS $$
 DECLARE
     what    ALIAS FOR $1;
-    extras  ALIAS FOR $2;
-    missing ALIAS FOR $3;
+    extras name[] := $2;
+    missing name[] := $3;
     descr   ALIAS FOR $4;
     msg     TEXT    := '';
     res     BOOLEAN := TRUE;
@@ -4659,7 +4648,7 @@ RETURNS NAME[] AS $$
         SELECT c.relname
           FROM pg_catalog.pg_namespace n
           JOIN pg_catalog.pg_class c ON n.oid = c.relnamespace
-         WHERE c.relkind = ANY($1)
+         WHERE (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
            AND n.nspname = $2
            AND c.relname NOT IN('pg_all_foreign_keys', 'tap_funky', '__tresults___numb_seq', '__tcache___id_seq')
         EXCEPT
@@ -4676,7 +4665,7 @@ RETURNS NAME[] AS $$
           JOIN pg_catalog.pg_class c ON n.oid = c.relnamespace
          WHERE pg_catalog.pg_table_is_visible(c.oid)
            AND n.nspname <> 'pg_catalog'
-           AND c.relkind = ANY($1)
+           AND (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
            AND c.relname NOT IN ('__tcache__', 'pg_all_foreign_keys', 'tap_funky', '__tresults___numb_seq', '__tcache___id_seq')
         EXCEPT
         SELECT $2[i]
@@ -4703,7 +4692,7 @@ RETURNS NAME[] AS $$
         SELECT c.relname
           FROM pg_catalog.pg_namespace n
           JOIN pg_catalog.pg_class c ON n.oid = c.relnamespace
-         WHERE c.relkind = ANY($1)
+         WHERE (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
            AND n.nspname = $2
     );
 $$ LANGUAGE SQL;
@@ -4719,7 +4708,7 @@ RETURNS NAME[] AS $$
           JOIN pg_catalog.pg_class c ON n.oid = c.relnamespace
          WHERE pg_catalog.pg_table_is_visible(c.oid)
            AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-           AND c.relkind = ANY($1)
+           AND (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
     );
 $$ LANGUAGE SQL;
 
@@ -5464,7 +5453,7 @@ DECLARE
     have char := _rule_on($1, $2, $3);
 BEGIN
     IF have IS NOT NULL THEN
-        RETURN is( _expand_on(have), _expand_on(want), $5 );
+        RETURN "is"( _expand_on(have), _expand_on(want), $5 );
     END IF;
 
     RETURN ok( false, $5 ) || E'\n' || diag(
@@ -5492,7 +5481,7 @@ DECLARE
     have char := _rule_on($1, $2);
 BEGIN
     IF have IS NOT NULL THEN
-        RETURN is( _expand_on(have), _expand_on(want), $4 );
+        RETURN "is"( _expand_on(have), _expand_on(want), $4 );
     END IF;
 
     RETURN ok( false, $4 ) || E'\n' || diag(
@@ -5526,7 +5515,7 @@ CREATE OR REPLACE FUNCTION _func_compare( NAME, NAME, NAME[], anyelement, anyele
 RETURNS TEXT AS $$
     SELECT CASE WHEN $4 IS NULL
       THEN ok( FALSE, $6 ) || _nosuch($1, $2, $3)
-      ELSE is( $4, $5, $6 )
+      ELSE "is"( $4, $5, $6 )
       END;
 $$ LANGUAGE SQL;
 
@@ -5542,7 +5531,7 @@ CREATE OR REPLACE FUNCTION _func_compare( NAME, NAME, anyelement, anyelement, TE
 RETURNS TEXT AS $$
     SELECT CASE WHEN $3 IS NULL
       THEN ok( FALSE, $5 ) || _nosuch($1, $2, '{}')
-      ELSE is( $3, $4, $5 )
+      ELSE "is"( $3, $4, $5 )
       END;
 $$ LANGUAGE SQL;
 
@@ -6324,21 +6313,21 @@ DECLARE
     matchit ALIAS FOR $6;
 BEGIN
     -- What test was it that just ran?
-    tnumb := currval('__tresults___numb_seq');
+    tnumb := (SELECT n FROM __tresults___numb_seq);
 
     -- Fetch the results.
     aok    := substring(have, 1, 2) = 'ok';
     adescr := COALESCE(substring(have FROM  E'(?:not )?ok [[:digit:]]+ - ([^\n]+)'), '');
 
     -- Now delete those results.
-    EXECUTE 'ALTER SEQUENCE __tresults___numb_seq RESTART WITH ' || tnumb;
+    UPDATE __tresults___numb_seq SET n = tnumb - 1;
     IF NOT aok THEN PERFORM _set('failed', _get('failed') - 1); END IF;
 
     -- Set up the description.
     descr := coalesce( name || ' ', 'Test ' ) || 'should ';
 
     -- So, did the test pass?
-    RETURN NEXT is(
+    RETURN NEXT "is"(
         aok,
         eok,
         descr || CASE eok WHEN true then 'pass' ELSE 'fail' END
@@ -6346,7 +6335,7 @@ BEGIN
 
     -- Was the description as expected?
     IF edescr IS NOT NULL THEN
-        RETURN NEXT is(
+        RETURN NEXT "is"(
             adescr,
             edescr,
             descr || 'have the proper description'
@@ -6392,7 +6381,7 @@ BEGIN
                 descr || 'have the proper diagnostics'
             );
         ELSE
-            RETURN NEXT is(
+            RETURN NEXT "is"(
                 adiag,
                 ediag,
                 descr || 'have the proper diagnostics'
@@ -6516,7 +6505,7 @@ $$ LANGUAGE sql;
 CREATE OR REPLACE FUNCTION _currtest()
 RETURNS INTEGER AS $$
 BEGIN
-    RETURN currval('__tresults___numb_seq');
+    RETURN (SELECT n FROM __tresults___numb_seq);
 EXCEPTION
     WHEN object_not_in_prerequisite_state THEN RETURN 0;
 END;
@@ -6524,9 +6513,9 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE FUNCTION _cleanup()
 RETURNS boolean AS $$
-    DROP SEQUENCE __tresults___numb_seq;
+    DROP TABLE __tresults___numb_seq;
     DROP TABLE __tcache__;
-    DROP SEQUENCE __tcache___id_seq;
+    DROP TABLE __tcache___id_seq;
     SELECT TRUE;
 $$ LANGUAGE sql;
 
@@ -6539,11 +6528,11 @@ $$ LANGUAGE SQL;
 CREATE OR REPLACE FUNCTION _runner( text[], text[], text[], text[], text[] )
 RETURNS SETOF TEXT AS $$
 DECLARE
-    startup  ALIAS FOR $1;
-    shutdown ALIAS FOR $2;
-    setup    ALIAS FOR $3;
-    teardown ALIAS FOR $4;
-    tests    ALIAS FOR $5;
+    startup text[] := $1;
+    shutdown text[] := $2;
+    setup text[] := $3;
+    teardown text[] := $4;
+    tests text[] := $5;
     tap      TEXT;
     tfaild   INTEGER := 0;
     ffaild   INTEGER := 0;
@@ -6574,7 +6563,7 @@ BEGIN
         tnumb := COALESCE(_get('curr_test'), 0);
 
         IF tnumb > 0 THEN
-            EXECUTE 'ALTER SEQUENCE __tresults___numb_seq RESTART WITH 1';
+            UPDATE __tresults___numb_seq SET n = 0;
             PERFORM _set('curr_test', 0);
             PERFORM _set('failed', 0);
         END IF;
@@ -6635,12 +6624,7 @@ BEGIN
                 GET STACKED DIAGNOSTICS
                     detail  = PG_EXCEPTION_DETAIL,
                     hint    = PG_EXCEPTION_HINT,
-                    context = PG_EXCEPTION_CONTEXT,
-                    schname = SCHEMA_NAME,
-                    tabname = TABLE_NAME,
-                    colname = COLUMN_NAME,
-                    chkname = CONSTRAINT_NAME,
-                    typname = PG_DATATYPE_NAME;
+                    context = PG_EXCEPTION_CONTEXT; -- Native diagnostics omit structured object names.
             END;
 
             -- Always raise an exception to rollback any changes.
@@ -6658,7 +6642,7 @@ BEGIN
         END;
 
         -- Restore the sequence.
-        EXECUTE 'ALTER SEQUENCE __tresults___numb_seq RESTART WITH ' || tnumb + 1;
+        UPDATE __tresults___numb_seq SET n = tnumb;
         PERFORM _set('curr_test', tnumb);
         PERFORM _set('failed', tfaild);
 
@@ -6720,8 +6704,36 @@ $$ LANGUAGE sql;
 
 CREATE OR REPLACE FUNCTION _temptable ( TEXT, TEXT )
 RETURNS TEXT AS $$
+DECLARE
+    q text := _query($1);
+    prepared_sql text;
 BEGIN
-    EXECUTE 'CREATE TEMP TABLE ' || $2 || ' AS ' || _query($1);
+    -- Native CTAS does not accept EXECUTE. Expand only parameter-free prepared
+    -- queries from this session's catalog; never substitute parameter values.
+    IF q ~* '^EXECUTE ' THEN
+        SELECT (SELECT statement FROM pg_catalog.pg_prepared_statements
+          WHERE (quote_ident(name)=btrim(substr(q,9)) OR name=btrim(substr(q,9)))
+            AND COALESCE(array_length(parameter_types,1),0)=0) INTO prepared_sql;
+        IF prepared_sql IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE='0A000',
+                MESSAGE='pgTAP materialized comparisons require parameter-free prepared statements on openGauss';
+        END IF;
+        -- gsql can preserve leading SQL comments in the catalog definition.
+        prepared_sql := ltrim(prepared_sql);
+        WHILE left(prepared_sql,2) IN ('--','/*') LOOP
+            IF left(prepared_sql,2)='--' THEN
+                prepared_sql := ltrim(substr(prepared_sql,position(chr(10) in prepared_sql)+1));
+            ELSE
+                prepared_sql := ltrim(substr(prepared_sql,position('*/' in prepared_sql)+2));
+            END IF;
+        END LOOP;
+        q := regexp_replace(prepared_sql,
+            '^[[:space:]]*PREPARE[[:space:]]+("([^"]|"")*"|[a-zA-Z_][a-zA-Z0-9_$]*)[[:space:]]+AS[[:space:]]+', '', 'i');
+        IF q = prepared_sql THEN
+            RAISE EXCEPTION USING ERRCODE='0A000', MESSAGE='unsupported prepared statement definition';
+        END IF;
+    END IF;
+    EXECUTE 'CREATE TEMP TABLE ' || quote_ident($2) || ' AS ' || q;
     return $2;
 END;
 $$ LANGUAGE plpgsql;
@@ -7083,7 +7095,7 @@ DECLARE
     want_rec   RECORD;
     have_found BOOLEAN;
     want_found BOOLEAN;
-    rownum     INTEGER := 1;
+    tap_row_number     INTEGER := 1;
     err_msg    text := 'details not available in pg <= 9.1';
 BEGIN
     FETCH have INTO have_rec;
@@ -7091,14 +7103,14 @@ BEGIN
     FETCH want INTO want_rec;
     want_found := FOUND;
     WHILE have_found OR want_found LOOP
-        IF have_rec IS DISTINCT FROM want_rec OR have_found <> want_found THEN
+        IF (CASE WHEN have_found <> want_found THEN TRUE ELSE have_rec IS DISTINCT FROM want_rec END) THEN
             RETURN ok( false, $3 ) || E'\n' || diag(
-                '    Results differ beginning at row ' || rownum || E':\n' ||
+                '    Results differ beginning at row ' || tap_row_number || E':\n' ||
                 '        have: ' || CASE WHEN have_found THEN have_rec::text ELSE 'NULL' END || E'\n' ||
                 '        want: ' || CASE WHEN want_found THEN want_rec::text ELSE 'NULL' END
             );
         END IF;
-        rownum = rownum + 1;
+        tap_row_number = tap_row_number + 1;
         FETCH have INTO have_rec;
         have_found := FOUND;
         FETCH want INTO want_rec;
@@ -7250,7 +7262,7 @@ BEGIN
     FETCH want INTO want_rec;
     want_found := FOUND;
     WHILE have_found OR want_found LOOP
-        IF have_rec IS DISTINCT FROM want_rec OR have_found <> want_found THEN
+        IF (CASE WHEN have_found <> want_found THEN TRUE ELSE have_rec IS DISTINCT FROM want_rec END) THEN
             RETURN ok( true, $3 );
         ELSE
             FETCH have INTO have_rec;
@@ -7792,7 +7804,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is( actual_type, quote_ident($3) || '.' || _quote_ident_like($4, actual_type), $5 );
+    RETURN "is"( actual_type, quote_ident($3) || '.' || _quote_ident_like($4, actual_type), $5 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -7819,7 +7831,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is( actual_type, _quote_ident_like($3, actual_type), $4 );
+    RETURN "is"( actual_type, _quote_ident_like($3, actual_type), $4 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -7845,7 +7857,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is( actual_type, _quote_ident_like($2, actual_type), $3 );
+    RETURN "is"( actual_type, _quote_ident_like($2, actual_type), $3 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8039,8 +8051,8 @@ CREATE OR REPLACE FUNCTION _areni ( text, text[], text[], TEXT )
 RETURNS TEXT AS $$
 DECLARE
     what    ALIAS FOR $1;
-    extras  ALIAS FOR $2;
-    missing ALIAS FOR $3;
+    extras text[] := $2;
+    missing text[] := $3;
     descr   ALIAS FOR $4;
     msg     TEXT    := '';
     res     BOOLEAN := TRUE;
@@ -8274,7 +8286,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(dbowner, $2, $3);
+    RETURN "is"(dbowner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8308,7 +8320,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8351,7 +8363,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8377,7 +8389,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8395,7 +8407,7 @@ RETURNS NAME AS $$
     SELECT pg_catalog.pg_get_userbyid(c.relowner)
       FROM pg_catalog.pg_class c
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relkind = ANY($1)
+     WHERE (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
        AND n.nspname = $2
        AND c.relname = $3
 $$ LANGUAGE SQL;
@@ -8404,7 +8416,7 @@ CREATE OR REPLACE FUNCTION _get_rel_owner ( CHAR[], NAME )
 RETURNS NAME AS $$
     SELECT pg_catalog.pg_get_userbyid(c.relowner)
       FROM pg_catalog.pg_class c
-     WHERE c.relkind = ANY($1)
+     WHERE (c.relkind = ANY($1) OR ('S' = ANY($1) AND c.relkind IN ('L','z','Z')) OR ('p' = ANY($1) AND c.parttype='p'))
        AND c.relname = $2
        AND pg_catalog.pg_table_is_visible(c.oid)
 $$ LANGUAGE SQL;
@@ -8432,7 +8444,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8458,7 +8470,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8484,7 +8496,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8510,7 +8522,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8536,7 +8548,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8562,7 +8574,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8588,7 +8600,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8614,7 +8626,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8640,7 +8652,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8666,7 +8678,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8711,7 +8723,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $4, $5);
+    RETURN "is"(owner, $4, $5);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8739,7 +8751,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8774,7 +8786,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8824,7 +8836,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $4, $5);
+    RETURN "is"(owner, $4, $5);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8852,7 +8864,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8887,7 +8899,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8931,7 +8943,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -8958,7 +8970,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -9001,7 +9013,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -9027,7 +9039,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -9238,7 +9250,7 @@ $$ LANGUAGE SQL;
 CREATE OR REPLACE FUNCTION _get_func_privs(TEXT, TEXT)
 RETURNS TEXT[] AS $$
 BEGIN
-    IF pg_catalog.has_function_privilege($1, $2, 'EXECUTE') THEN
+    IF pg_catalog.has_function_privilege($1, $2::regprocedure::oid, 'EXECUTE') THEN
         RETURN '{EXECUTE}';
     ELSE
         RETURN '{}';
@@ -9857,7 +9869,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $3, $4);
+    RETURN "is"(owner, $3, $4);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -9883,7 +9895,7 @@ BEGIN
         );
     END IF;
 
-    RETURN is(owner, $2, $3);
+    RETURN "is"(owner, $2, $3);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -10157,41 +10169,22 @@ RETURNS TEXT AS $$
     );
 $$ LANGUAGE sql;
 
--- _partof( child_schema, child_table, parent_schema, parent_table )
+-- Native partitions live in pg_partition, not as pg_class/pg_inherits children.
 CREATE OR REPLACE FUNCTION _partof ( NAME, NAME, NAME, NAME )
 RETURNS BOOLEAN AS $$
-    SELECT EXISTS(
-        SELECT true
-          FROM pg_catalog.pg_namespace cn
-          JOIN pg_catalog.pg_class cc ON cn.oid = cc.relnamespace
-          JOIN pg_catalog.pg_inherits i ON cc.oid = i.inhrelid
-          JOIN pg_catalog.pg_class pc ON i.inhparent = pc.oid
-          JOIN pg_catalog.pg_namespace pn ON pc.relnamespace = pn.oid
-         WHERE cn.nspname = $1
-           AND cc.relname = $2
-           AND cc.relispartition
-           AND pn.nspname = $3
-           AND pc.relname = $4
-           AND pc.relkind = 'p'
-    )
-$$ LANGUAGE sql;
-
--- _partof( child_table, parent_table )
+    SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_partition cc
+      JOIN pg_catalog.pg_class pc ON pc.oid=cc.parentid
+      JOIN pg_catalog.pg_namespace pn ON pn.oid=pc.relnamespace
+      WHERE cc.parttype='p' AND pc.parttype='p'
+        AND pn.nspname=$1 AND cc.relname=$2 AND pn.nspname=$3 AND pc.relname=$4)
+$$ LANGUAGE SQL;
 CREATE OR REPLACE FUNCTION _partof ( NAME, NAME )
 RETURNS BOOLEAN AS $$
-    SELECT EXISTS(
-        SELECT true
-          FROM pg_catalog.pg_class cc
-          JOIN pg_catalog.pg_inherits i ON cc.oid = i.inhrelid
-          JOIN pg_catalog.pg_class pc ON i.inhparent = pc.oid
-         WHERE cc.relname = $1
-           AND cc.relispartition
-           AND pc.relname = $2
-           AND pc.relkind = 'p'
-           AND pg_catalog.pg_table_is_visible(cc.oid)
-           AND pg_catalog.pg_table_is_visible(pc.oid)
-    )
-$$ LANGUAGE sql;
+    SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_partition cc
+      JOIN pg_catalog.pg_class pc ON pc.oid=cc.parentid
+      WHERE cc.parttype='p' AND pc.parttype='p' AND cc.relname=$1 AND pc.relname=$2
+        AND pg_catalog.pg_table_is_visible(pc.oid))
+$$ LANGUAGE SQL;
 
 -- is_partition_of( child_schema, child_table, parent_schema, parent_table, description )
 CREATE OR REPLACE FUNCTION is_partition_of ( NAME, NAME, NAME, NAME, TEXT )
@@ -10224,27 +10217,19 @@ RETURNS TEXT AS $$
     );
 $$ LANGUAGE sql;
 
--- _parts(schema, table)
 CREATE OR REPLACE FUNCTION _parts( NAME, NAME )
 RETURNS SETOF NAME AS $$
-    SELECT i.inhrelid::regclass::name
-      FROM pg_catalog.pg_namespace n
-      JOIN pg_catalog.pg_class c ON n.oid = c.relnamespace
-      JOIN pg_catalog.pg_inherits i ON c.oid = i.inhparent
-     WHERE n.nspname = $1
-       AND c.relname = $2
-       AND c.relkind = 'p'
+    SELECT i.relname FROM pg_catalog.pg_partition i
+      JOIN pg_catalog.pg_class c ON c.oid=i.parentid
+      JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+      WHERE i.parttype='p' AND c.parttype='p' AND n.nspname=$1 AND c.relname=$2
 $$ LANGUAGE SQL;
-
--- _parts(table)
 CREATE OR REPLACE FUNCTION _parts( NAME )
 RETURNS SETOF NAME AS $$
-    SELECT i.inhrelid::regclass::name
-      FROM pg_catalog.pg_class c
-      JOIN pg_catalog.pg_inherits i ON c.oid = i.inhparent
-     WHERE c.relname = $1
-       AND c.relkind = 'p'
-       AND pg_catalog.pg_table_is_visible(c.oid)
+    SELECT i.relname FROM pg_catalog.pg_partition i
+      JOIN pg_catalog.pg_class c ON c.oid=i.parentid
+      WHERE i.parttype='p' AND c.parttype='p' AND c.relname=$1
+        AND pg_catalog.pg_table_is_visible(c.oid)
 $$ LANGUAGE SQL;
 
 -- partitions_are( schema, table, partitions, description )
@@ -10312,7 +10297,7 @@ RETURNS TEXT AS $$
         'policies',
         ARRAY(
             SELECT p.polname
-              FROM pg_catalog.pg_policy p
+              FROM pg_catalog.pg_rlspolicy p
               JOIN pg_catalog.pg_class c     ON c.oid = p.polrelid
               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = $1
@@ -10326,7 +10311,7 @@ RETURNS TEXT AS $$
               FROM generate_series(1, array_upper($3, 1)) s(i)
             EXCEPT
             SELECT p.polname
-              FROM pg_catalog.pg_policy p
+              FROM pg_catalog.pg_rlspolicy p
               JOIN pg_catalog.pg_class c     ON c.oid = p.polrelid
               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = $1
@@ -10349,7 +10334,7 @@ RETURNS TEXT AS $$
         'policies',
         ARRAY(
             SELECT p.polname
-              FROM pg_catalog.pg_policy p
+              FROM pg_catalog.pg_rlspolicy p
               JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
              WHERE c.relname = $1
@@ -10363,7 +10348,7 @@ RETURNS TEXT AS $$
               FROM generate_series(1, array_upper($2, 1)) s(i)
             EXCEPT
             SELECT p.polname
-              FROM pg_catalog.pg_policy p
+              FROM pg_catalog.pg_rlspolicy p
               JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
               JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                AND n.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -10385,7 +10370,7 @@ RETURNS TEXT AS $$
         'policy roles',
         ARRAY(
             SELECT pr.rolname
-              FROM pg_catalog.pg_policy AS pp
+              FROM pg_catalog.pg_rlspolicy AS pp
               JOIN pg_catalog.pg_roles AS pr ON pr.oid = ANY (pp.polroles)
               JOIN pg_catalog.pg_class AS pc ON pc.oid = pp.polrelid
               JOIN pg_catalog.pg_namespace AS pn ON pn.oid = pc.relnamespace
@@ -10401,7 +10386,7 @@ RETURNS TEXT AS $$
               FROM generate_series(1, array_upper($4, 1)) s(i)
             EXCEPT
             SELECT pr.rolname
-              FROM pg_catalog.pg_policy AS pp
+              FROM pg_catalog.pg_rlspolicy AS pp
               JOIN pg_catalog.pg_roles AS pr ON pr.oid = ANY (pp.polroles)
               JOIN pg_catalog.pg_class AS pc ON pc.oid = pp.polrelid
               JOIN pg_catalog.pg_namespace AS pn ON pn.oid = pc.relnamespace
@@ -10426,7 +10411,7 @@ RETURNS TEXT AS $$
         'policy roles',
         ARRAY(
             SELECT pr.rolname
-              FROM pg_catalog.pg_policy AS pp
+              FROM pg_catalog.pg_rlspolicy AS pp
               JOIN pg_catalog.pg_roles AS pr ON pr.oid = ANY (pp.polroles)
               JOIN pg_catalog.pg_class AS pc ON pc.oid = pp.polrelid
               JOIN pg_catalog.pg_namespace AS pn ON pn.oid = pc.relnamespace
@@ -10442,7 +10427,7 @@ RETURNS TEXT AS $$
               FROM generate_series(1, array_upper($3, 1)) s(i)
             EXCEPT
             SELECT pr.rolname
-              FROM pg_catalog.pg_policy AS pp
+              FROM pg_catalog.pg_rlspolicy AS pp
               JOIN pg_catalog.pg_roles AS pr ON pr.oid = ANY (pp.polroles)
               JOIN pg_catalog.pg_class AS pc ON pc.oid = pp.polrelid
               JOIN pg_catalog.pg_namespace AS pn ON pn.oid = pc.relnamespace
@@ -10473,7 +10458,7 @@ BEGIN
                      WHEN 'd' THEN 'DELETE'
                      ELSE 'ALL'
        END
-      FROM pg_catalog.pg_policy AS pp
+      FROM pg_catalog.pg_rlspolicy AS pp
       JOIN pg_catalog.pg_class AS pc ON pc.oid = pp.polrelid
       JOIN pg_catalog.pg_namespace AS pn ON pn.oid = pc.relnamespace
      WHERE pn.nspname = $1
@@ -10481,7 +10466,7 @@ BEGIN
        AND pp.polname = $3
       INTO cmd;
 
-    RETURN is( cmd, upper($4), $5 );
+    RETURN "is"( cmd, upper($4), $5 );
 END;
 $$ LANGUAGE plpgsql;
 
@@ -10509,7 +10494,7 @@ BEGIN
                      WHEN 'd' THEN 'DELETE'
                      ELSE 'ALL'
        END
-      FROM pg_catalog.pg_policy AS pp
+      FROM pg_catalog.pg_rlspolicy AS pp
       JOIN pg_catalog.pg_class AS pc ON pc.oid = pp.polrelid
       JOIN pg_catalog.pg_namespace AS pn ON pn.oid = pc.relnamespace
      WHERE pc.relname = $1
@@ -10517,7 +10502,7 @@ BEGIN
        AND pn.nspname NOT IN ('pg_catalog', 'information_schema')
       INTO cmd;
 
-    RETURN is( cmd, upper($3), $4 );
+    RETURN "is"( cmd, upper($3), $4 );
 END;
 $$ LANGUAGE plpgsql;
 
