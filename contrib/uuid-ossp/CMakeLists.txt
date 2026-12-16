@@ -1,0 +1,36 @@
+find_path(UUID_INCLUDE_DIR uuid/uuid.h REQUIRED)
+find_library(UUID_LIBRARY uuid REQUIRED)
+set(TGT_uuid-ossp_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/uuid-ossp.c)
+set(TGT_uuid-ossp_INC ${CMAKE_CURRENT_SOURCE_DIR} ${UUID_INCLUDE_DIR})
+set_source_files_properties(${TGT_uuid-ossp_SRC} PROPERTIES LANGUAGE CXX)
+set(uuid-ossp_DEFINITIONS ${MACRO_OPTIONS} UUID_OPENGAUSS HAVE_UUID_E2FS HAVE_UUID_UUID_H)
+set(uuid-ossp_OPTIONS ${OPTIMIZE_OPTIONS} ${OS_OPTIONS} ${PROTECT_OPTIONS}
+    ${WARNING_OPTIONS} ${LIB_SECURE_OPTIONS} ${CHECK_OPTIONS})
+add_shared_libtarget(uuid-ossp TGT_uuid-ossp_SRC TGT_uuid-ossp_INC
+    "${uuid-ossp_DEFINITIONS}" "${uuid-ossp_OPTIONS}" "${LIB_LINK_OPTIONS}")
+set_target_properties(uuid-ossp PROPERTIES PREFIX "")
+target_link_libraries(uuid-ossp PRIVATE ${UUID_LIBRARY})
+install(TARGETS uuid-ossp DESTINATION lib/postgresql)
+set(control "")
+foreach(extension_input uuid-ossp.control)
+    get_filename_component(extension_input "${extension_input}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${extension_input}")
+    file(READ "${extension_input}" extension_part)
+    string(APPEND control "${extension_part}")
+endforeach()
+string(REGEX REPLACE "trusted[ \t]*=[^\n]*\n" "" control "${control}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/uuid-ossp.control "${control}")
+set(sql "")
+foreach(extension_input uuid-ossp--1.1.sql)
+    get_filename_component(extension_input "${extension_input}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${extension_input}")
+    file(READ "${extension_input}" extension_part)
+    string(APPEND sql "${extension_part}")
+endforeach()
+string(REPLACE " PARALLEL SAFE" "" sql "${sql}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/uuid-ossp--1.1.sql "${sql}")
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/uuid-ossp.control
+    ${CMAKE_CURRENT_BINARY_DIR}/uuid-ossp--1.1.sql
+    DESTINATION share/postgresql/extension/)

@@ -1,5 +1,62 @@
 # Introduction to the Vault (Beta)
 
+## openGauss dependency and installation
+
+The openGauss port requires libsodium development headers and a static library
+compiled with position-independent code. Version 1.0.20 has been validated.
+This is an external dependency of Vault; it is not included in the openGauss
+third-party package and is not downloaded automatically during kernel builds.
+
+To build the dependency, choose an installation prefix and use the compiler
+and architecture matching the target openGauss build:
+
+```sh
+export SODIUM_ROOT=/path/to/libsodium
+curl -fL https://download.libsodium.org/libsodium/releases/libsodium-1.0.20.tar.gz \
+  -o libsodium-1.0.20.tar.gz
+printf '%s  %s\n' \
+  ebb65ef6ca439333c2bb41a0c1990587288da07f6c7fd07cb3a18cc18d30ce19 \
+  libsodium-1.0.20.tar.gz | sha256sum -c -
+# Continue only if the checksum reports OK.
+tar -xzf libsodium-1.0.20.tar.gz
+cd libsodium-1.0.20
+./configure --prefix="$SODIUM_ROOT" --disable-shared --enable-static \
+  --with-pic CFLAGS='-O2 -fPIC'
+make
+make check
+make install
+```
+
+Keep `SODIUM_ROOT` exported when building the plugin, either within the
+openGauss source tree or through `Makefile.opengauss`. The build requires
+`$SODIUM_ROOT/include/sodium.h` and `$SODIUM_ROOT/lib/libsodium.a`.
+Standalone builds also require a matching openGauss SDK and kernel build
+configuration, selected with `PG_CONFIG` and `OG_SOURCE` (or `CODE_BASE`).
+
+libsodium is statically linked into `supabase_vault.so`, so the deployment host
+does not need a separate libsodium shared library or `SODIUM_ROOT`. Rebuild the
+plugin to incorporate libsodium updates. Its license is retained in
+`LICENSE.libsodium` and installed alongside the extension files.
+
+Before creating the extension, configure the server with a persistent root key:
+
+```conf
+shared_preload_libraries = 'supabase_vault'
+vault.getkey_script = '/absolute/path/to/getkey.sh'
+```
+
+Preserve other entries in `shared_preload_libraries` and restart the server.
+The executable key script must print exactly 64 hexadecimal characters
+representing a persistent 32-byte key, optionally followed by a newline.
+Keep the key outside the database, accessible only to the database OS account,
+and retain the same key when restoring encrypted data. In an A compatibility
+database, include `accept_empty_str` in `behavior_compat_options` before creating
+and using the extension, preserving any existing options.
+
+```sql
+CREATE EXTENSION supabase_vault;
+```
+
 Many applications have sensitive data that must have additional
 storage protection relative to other data.  For example, your
 application may access external services with an "API Key".  This key

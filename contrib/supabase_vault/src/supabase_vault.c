@@ -11,7 +11,26 @@
 
 PG_MODULE_MAGIC;
 
+#ifdef VAULT_OPENGAUSS
+#define process_shared_preload_libraries_in_progress u_sess->misc_cxt.process_shared_preload_libraries_in_progress
+extern "C" void _PG_init(void);
+#else
 void _PG_init(void);
+#endif
+
+/* Called only while the postmaster is loading the root key at startup. */
+static void
+vault_key_error(const char *message)
+{
+#ifdef VAULT_OPENGAUSS
+	/* proc_exit touches syscache locks before they exist at this startup phase. */
+	fprintf(stderr, "FATAL: supabase_vault: %s\n", message);
+	fflush(stderr);
+	_exit(1);
+#else
+	ereport(FATAL, (errmsg("%s", message)));
+#endif
+}
 
 void
 _PG_init (void)
@@ -19,7 +38,6 @@ _PG_init (void)
 	FILE       *fp;
 	char       *secret_buf = NULL;
 	size_t      secret_len = 0;
-	size_t      char_read;
 	char       *path;
 	char        sharepath[MAXPGPATH];
 
@@ -43,58 +61,46 @@ _PG_init (void)
 		NULL, &getkey_script, path, PGC_POSTMASTER, 0, NULL, NULL, NULL);
 
 	if (access (getkey_script, X_OK) == -1)
-	{
-		if (errno == ENOENT)
-			ereport(ERROR, (
-				errmsg("The getkey script \"%s\" does not exist.", getkey_script),
-				errdetail("The getkey script fetches the primary server secret key."),
-				errhint("You might want to create it and/or set \"vault.getkey_script\" to the correct path.")));
-		else if (errno == EACCES)
-			ereport(ERROR,
-				errmsg("Permission denied for the getkey script \"%s\"",
-					getkey_script));
-		else
-			ereport(ERROR,
-				errmsg("Can not access getkey script \"%s\"", getkey_script));
-		proc_exit (1);
-	}
+		vault_key_error("cannot access vault.getkey_script; check path and execute permission");
 
 	if ((fp = popen (getkey_script, "r")) == NULL)
+		vault_key_error("could not launch vault.getkey_script");
+
+	/* Validate the command result before touching a process-wide root key. */
+	ssize_t key_read = getline (&secret_buf, &secret_len, fp);
+	int command_status = pclose (fp);
+	if (key_read > 0 && secret_buf[key_read - 1] == '\n')
+		secret_buf[--key_read] = '\0';
+	unsigned char root_key[crypto_kdf_KEYBYTES];
+	size_t decoded_len = 0;
+	bool valid = command_status == 0 && key_read == 64 &&
+		sodium_hex2bin(root_key, sizeof root_key, secret_buf, (size_t) key_read,
+			NULL, &decoded_len, NULL) == 0 && decoded_len == sizeof root_key;
+	if (secret_buf != NULL)
 	{
-		ereport(ERROR,
-			errmsg("%s: could not launch shell command from", getkey_script));
-		proc_exit (1);
+		sodium_memzero (secret_buf, secret_len);
+		free (secret_buf);
 	}
-
-	char_read = getline (&secret_buf, &secret_len, fp);
-	if (secret_buf[char_read - 1] == '\n')
-		secret_buf[char_read - 1] = '\0';
-
-	secret_len = strlen (secret_buf);
-
-	if (secret_len != 64)
+	if (!valid)
 	{
-		ereport(ERROR, errmsg("invalid secret key"));
-		proc_exit (1);
+		sodium_memzero(root_key, sizeof root_key);
+		vault_key_error("getkey command must succeed and return exactly 64 hexadecimal characters");
 	}
-
-	if (pclose (fp) != 0)
+	bytea *loaded_key = (bytea *) sodium_malloc(crypto_kdf_KEYBYTES + VARHDRSZ);
+	if (loaded_key == NULL)
 	{
-		ereport(ERROR, errmsg( "%s: could not close shell command\n",
-			PG_GETKEY_EXEC));
-		proc_exit (1);
+		sodium_memzero(root_key, sizeof root_key);
+		vault_key_error("could not allocate protected key memory");
 	}
-	pgsodium_secret_key =
-		sodium_malloc (crypto_sign_SECRETKEYBYTES + VARHDRSZ);
-
-	if (pgsodium_secret_key == NULL)
+	SET_VARSIZE(loaded_key, crypto_kdf_KEYBYTES + VARHDRSZ);
+	memcpy(VARDATA(loaded_key), root_key, sizeof root_key);
+	sodium_memzero(root_key, sizeof root_key);
+	if (sodium_mprotect_readonly(loaded_key) != 0)
 	{
-		ereport(ERROR, errmsg( "%s: sodium_malloc() failed\n", PG_GETKEY_EXEC));
-		proc_exit (1);
+		sodium_free(loaded_key);
+		vault_key_error("could not protect root key memory");
 	}
-
-	hex_decode (secret_buf, secret_len, VARDATA (pgsodium_secret_key));
-	sodium_memzero (secret_buf, secret_len);
-	free (secret_buf);
+	/* Immutable process-wide sodium allocation is shared by openGauss threads. */
+	pgsodium_secret_key = loaded_key;
 	elog (LOG, "vault primary server secret key loaded");
 }

@@ -1,17 +1,17 @@
 CREATE OR REPLACE FUNCTION vault._crypto_aead_det_encrypt(message bytea, additional bytea, key_id bigint, context bytea = 'pgsodium', nonce bytea = NULL)
 RETURNS bytea
 AS 'MODULE_PATHNAME', 'pgsodium_crypto_aead_det_encrypt_by_id'
-LANGUAGE c IMMUTABLE;
+LANGUAGE c IMMUTABLE NOT FENCED;
 
 CREATE OR REPLACE FUNCTION vault._crypto_aead_det_decrypt(message bytea, additional bytea, key_id bigint, context bytea = 'pgsodium', nonce bytea = NULL)
 RETURNS bytea
 AS 'MODULE_PATHNAME', 'pgsodium_crypto_aead_det_decrypt_by_id'
-LANGUAGE c IMMUTABLE;
+LANGUAGE c IMMUTABLE NOT FENCED;
 
 CREATE OR REPLACE FUNCTION vault._crypto_aead_det_noncegen()
 RETURNS bytea
 AS 'MODULE_PATHNAME', 'pgsodium_crypto_aead_det_noncegen'
-LANGUAGE c IMMUTABLE;
+LANGUAGE c VOLATILE NOT FENCED;
 
 CREATE TABLE vault.secrets (
   id uuid     PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -26,7 +26,7 @@ CREATE TABLE vault.secrets (
 
 COMMENT ON TABLE vault.secrets IS 'Table with encrypted `secret` column for storing sensitive information on disk.';
 
-CREATE UNIQUE INDEX ON vault.secrets USING btree (name) WHERE name IS NOT NULL;
+CREATE UNIQUE INDEX secrets_name_idx ON vault.secrets (name) WHERE name IS NOT NULL;
 
 DROP VIEW IF EXISTS vault.decrypted_secrets;
 CREATE VIEW vault.decrypted_secrets AS
@@ -65,22 +65,22 @@ AS $$
 DECLARE
   rec record;
 BEGIN
-  INSERT INTO vault.secrets (secret, name, description)
+  -- Encrypt before INSERT: no intermediate plaintext tuple is written to WAL.
+  SELECT gen_random_uuid() AS id, vault._crypto_aead_det_noncegen() AS nonce INTO rec;
+  INSERT INTO vault.secrets (id, secret, name, description, nonce)
   VALUES (
-    new_secret,
+    rec.id,
+    encode(vault._crypto_aead_det_encrypt(
+      message := convert_to(new_secret, 'utf8'),
+      additional := convert_to(rec.id::text, 'utf8'),
+      key_id := 0,
+      context := 'pgsodium'::bytea,
+      nonce := rec.nonce
+    ), 'base64'),
     new_name,
-    new_description
-  )
-  RETURNING * INTO rec;
-  UPDATE vault.secrets s
-  SET secret = encode(vault._crypto_aead_det_encrypt(
-    message := convert_to(rec.secret, 'utf8'),
-    additional := convert_to(s.id::text, 'utf8'),
-    key_id := 0,
-    context := 'pgsodium'::bytea,
-    nonce := rec.nonce
-  ), 'base64')
-  WHERE id = rec.id;
+    new_description,
+    rec.nonce
+  );
   RETURN rec.id;
 END
 $$;
@@ -119,11 +119,11 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION
-  vault._crypto_aead_det_encrypt,
-  vault._crypto_aead_det_decrypt,
-  vault._crypto_aead_det_noncegen,
-  vault.create_secret,
-  vault.update_secret
+  vault._crypto_aead_det_encrypt(bytea, bytea, bigint, bytea, bytea),
+  vault._crypto_aead_det_decrypt(bytea, bytea, bigint, bytea, bytea),
+  vault._crypto_aead_det_noncegen(),
+  vault.create_secret(text, text, text, uuid),
+  vault.update_secret(uuid, text, text, text, uuid)
 FROM PUBLIC;
 
 SELECT pg_catalog.pg_extension_config_dump('vault.secrets', '');

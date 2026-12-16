@@ -1,5 +1,13 @@
+# Use kernel configuration when this directory is copied into openGauss/contrib.
+ifneq ($(wildcard ../../src/Makefile.global),)
+include Makefile.kernel
+else
 # contrib/uuid-ossp/Makefile
 
+PG_CONFIG ?= pg_config
+ifneq ($(shell $(PG_CONFIG) --version 2>/dev/null | sed -n '/openGauss/p'),)
+include Makefile.opengauss
+else
 MODULE_big = uuid-ossp
 OBJS = \
 	$(WIN32RES) \
@@ -23,3 +31,6 @@ top_builddir = ../..
 include $(top_builddir)/src/Makefile.global
 include $(top_srcdir)/contrib/contrib-global.mk
 endif
+endif
+
+endif # native openGauss source-tree build

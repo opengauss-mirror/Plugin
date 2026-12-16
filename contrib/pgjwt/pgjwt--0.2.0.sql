@@ -15,7 +15,7 @@ WITH t AS (SELECT translate(data, '-_', '+/') AS trans),
            THEN repeat('=', (4 - rem.remainder))
            ELSE '' END,
     'base64') FROM t, rem;
-$$ IMMUTABLE;
+$$ IMMUTABLE STRICT;
 
 
 CREATE OR REPLACE FUNCTION algorithm_sign(signables text, secret text, algorithm text)
@@ -44,8 +44,9 @@ WITH
     SELECT header.data || '.' || payload.data AS data FROM header, payload
     )
 SELECT
+    CASE WHEN $1 IS NULL OR $2 IS NULL THEN NULL ELSE
     signables.data || '.' ||
-    @extschema@.algorithm_sign(signables.data, secret, algorithm) FROM signables;
+    @extschema@.algorithm_sign(signables.data, secret, algorithm) END FROM signables;
 $$ IMMUTABLE;
 
 
@@ -61,14 +62,14 @@ RETURNS double precision AS $$
 $$ language plpgsql IMMUTABLE;
 
 
-CREATE OR REPLACE FUNCTION verify(token text, secret text, algorithm text DEFAULT 'HS256')
+CREATE OR REPLACE FUNCTION "verify"(token text, secret text, algorithm text DEFAULT 'HS256')
 RETURNS table(header json, payload json, valid boolean) LANGUAGE sql AS $$
   SELECT
     jwt.header AS header,
     jwt.payload AS payload,
     jwt.signature_ok AND tstzrange(
-      to_timestamp(@extschema@.try_cast_double(jwt.payload->>'nbf')),
-      to_timestamp(@extschema@.try_cast_double(jwt.payload->>'exp'))
+      to_timestamp(@extschema@.try_cast_double(CASE WHEN json_typeof(jwt.payload) = 'object' THEN jwt.payload->>'nbf' ELSE NULL END)),
+      to_timestamp(@extschema@.try_cast_double(CASE WHEN json_typeof(jwt.payload) = 'object' THEN jwt.payload->>'exp' ELSE NULL END))
     ) @> CURRENT_TIMESTAMP AS valid
   FROM (
     SELECT

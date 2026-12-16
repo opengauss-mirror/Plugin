@@ -1,0 +1,40 @@
+# Use definitions matching the target openGauss kernel build.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+SODIUM_ROOT ?=
+ifeq ($(strip $(SODIUM_ROOT)),)
+$(error Set SODIUM_ROOT to the libsodium development installation)
+endif
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+OG_DEFINES_FILE ?= $(OG_SOURCE)/tmp_build/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to the matching kernel CXX_DEFINES)
+endif
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv \
+ -Wno-write-strings $(OG_KERNEL_DEFINES) -DVAULT_OPENGAUSS \
+ -I$(OG_INCLUDEDIR) -I$(OG_SOURCE)/src/include -I$(SODIUM_ROOT)/include
+OBJS := $(addprefix $(OG_BUILD)/,supabase_vault.o pgsodium.o crypto_aead_det_xchacha20.o)
+.PHONY: all install clean
+all: $(OG_BUILD)/supabase_vault.so $(OG_BUILD)/supabase_vault.control $(OG_BUILD)/supabase_vault--0.3.1.sql
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/%.o: src/%.c $(wildcard src/*.h) | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/supabase_vault.so: $(OBJS)
+	$(CXX) $(LDFLAGS) -shared -o $@ $^ $(SODIUM_ROOT)/lib/libsodium.a -lpthread
+$(OG_BUILD)/supabase_vault.control: supabase_vault.control.in | $(OG_BUILD)
+	sed 's/@VAULT_VERSION@/0.3.1/g' $< > $@
+$(OG_BUILD)/supabase_vault--0.3.1.sql: sql/supabase_vault--0.3.0.sql sql/supabase_vault--0.3.0--0.3.1.sql | $(OG_BUILD)
+	cat $^ > $@
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/supabase_vault.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 $(OG_BUILD)/supabase_vault.control $(OG_BUILD)/supabase_vault--0.3.1.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+	install -m 644 LICENSE $(DESTDIR)$(OG_SHAREDIR)/extension/supabase_vault.LICENSE
+	install -m 644 LICENSE.libsodium $(DESTDIR)$(OG_SHAREDIR)/extension/supabase_vault.libsodium.LICENSE
+clean:
+	rm -rf $(OG_BUILD)
