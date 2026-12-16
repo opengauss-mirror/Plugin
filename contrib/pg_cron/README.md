@@ -1,5 +1,8 @@
 [![Citus Banner](/github-banner.png)](https://www.citusdata.com/)
 
+The openGauss port defaults to `cron.use_background_workers=on`; the PostgreSQL
+defaults below describe upstream.
+
 ## What is pg_cron?
 
 pg_cron is a simple cron-based job scheduler for PostgreSQL (10 or higher) that runs inside the database as an extension. It uses the same syntax as regular cron, but it allows you to schedule PostgreSQL commands directly from the database. You can also use '[1-59] seconds' to schedule a job based on an interval.

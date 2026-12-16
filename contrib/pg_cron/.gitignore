@@ -42,3 +42,5 @@ pg_cron--?.?.sql
 log/
 results/
 src/*.bc
+
+build-og/

@@ -1,18 +1,18 @@
+# Use kernel configuration when this directory is copied into openGauss/contrib.
+ifneq ($(wildcard ../../src/Makefile.global),)
+include Makefile.kernel
+else
 EXTENSION     = pgmq
 EXTVERSION    = $(shell grep "^default_version" pgmq.control | sed -r "s/default_version[^']+'([^']+).*/\1/")
-DATA          = $(wildcard sql/*--*.sql)
+# Historical PG upgrade scripts are kept as upstream references. Only the
+# adapted fresh-install version is installed on openGauss.
+DATA_built    = sql/$(EXTENSION)--$(EXTVERSION).sql
 TESTS         = $(wildcard test/sql/*.sql)
 REGRESS       = $(patsubst test/sql/%.sql,%,$(TESTS))
 REGRESS_OPTS ?= --inputdir=test
 EXTRA_CLEAN   = $(EXTENSION)-$(EXTVERSION).zip sql/$(EXTENSION)--$(EXTVERSION).sql META.json Trunk.toml
 PG_PARTMAN_VER = 5.1.0
 PG_CONFIG   ?= pg_config
-
-# pg_isolation_regress available in v14 and higher.
-ifeq ($(shell test $$($(PG_CONFIG) --version | awk '{print $$2}' | awk 'BEGIN { FS = "." }; { print $$1 }' | sed -E 's/[^0-9]//g') -ge 14; echo $$?),0)
-ISOLATION   = $(patsubst test/specs/%.spec,%,$(wildcard test/specs/*.spec))
-ISOLATION_OPTS = $(REGRESS_OPTS)
-endif
 
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
@@ -43,3 +43,5 @@ install-pg-partman:
 	make && \
 	make install PG_CONFIG=$(PG_CONFIG) && \
 	cd ../ && rm -rf pg_partman
+
+endif # native openGauss source-tree build

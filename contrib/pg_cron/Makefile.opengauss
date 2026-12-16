@@ -1,0 +1,45 @@
+# Build against a matching openGauss SDK and kernel configuration.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+OG_TEST_DIR ?=
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+MODULE := pg_cron
+# knl_session layout depends on build features (for example USE_SPQ).
+# Use the matching kernel build definitions, or supply them explicitly.
+OG_DEFINES_FILE ?= $(OG_SOURCE)/tmp_build/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to the matching kernel CXX_DEFINES; cannot safely guess session ABI)
+endif
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv -Wno-write-strings \
+ $(OG_KERNEL_DEFINES) \
+ -DPG_CRON_OPENGAUSS -Iinclude -I$(OG_SOURCE)/src/include/port \
+ -I$(OG_INCLUDEDIR) -I$(shell $(PG_CONFIG) --includedir) -I$(OG_SOURCE)/src/include
+OG_LIBDIR := $(shell $(PG_CONFIG) --libdir)
+OBJS := $(addprefix $(OG_BUILD)/,pg_cron.o job_metadata.o task_states.o entry.o misc.o opengauss.o)
+.PHONY: all install clean installcheck
+SQL_UPGRADES := pg_cron--1.0--1.1.sql pg_cron--1.1--1.2.sql pg_cron--1.2--1.3.sql \
+ pg_cron--1.3--1.4.sql pg_cron--1.4--1.4-1.sql pg_cron--1.4-1--1.5.sql pg_cron--1.5--1.6.sql
+all: $(OG_BUILD)/pg_cron.so pg_cron--1.0.sql pg_cron--1.6.sql
+pg_cron--1.0.sql: pg_cron.sql
+	cat $< > $@
+pg_cron--1.6.sql: pg_cron.sql $(SQL_UPGRADES)
+	cat $^ > $@
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/%.o: src/%.c $(wildcard include/*.h) | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/pg_cron.so: $(OBJS)
+	$(CXX) $(LDFLAGS) -shared -o $@ $^ -L$(OG_LIBDIR) -lpq -lpthread
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/pg_cron.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 pg_cron.control pg_cron--*.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+installcheck:
+	@test -n "$(strip $(OG_TEST_DIR))" || { echo "Set OG_TEST_DIR to the external openGauss test suite directory"; exit 1; }
+	python3 "$(OG_TEST_DIR)/opengauss_check.py"
+clean:
+	rm -rf $(OG_BUILD)

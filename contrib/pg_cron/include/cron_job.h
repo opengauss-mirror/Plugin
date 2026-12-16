@@ -16,18 +16,17 @@
  *		cron_job definition.
  * ----------------
  */
-typedef struct FormData_cron_job
-{
-	int64 jobId;
+typedef struct FormData_cron_job {
+    int64 jobId;
 #ifdef CATALOG_VARLEN
-	text schedule;
-	text command;
-	text nodeName;
-	int nodePort;
-	text database;
-	text userName;
-	bool active;
-	text jobName;
+    text schedule;
+    text command;
+    text nodeName;
+    int nodePort;
+    text database;
+    text userName;
+    bool active;
+    text jobName;
 #endif
 } FormData_cron_job;
 
@@ -36,7 +35,7 @@ typedef struct FormData_cron_job
  *      the format of cron_job relation.
  * ----------------
  */
-typedef FormData_cron_job *Form_cron_job;
+typedef FormData_cron_job* Form_cron_job;
 
 /* ----------------
  *      compiler constants for cron_job
@@ -53,23 +52,22 @@ typedef FormData_cron_job *Form_cron_job;
 #define Anum_cron_job_active 8
 #define Anum_cron_job_jobname 9
 
-typedef struct FormData_job_run_details
-{
-	int64 jobId;
-	int64 runId;
-	int32 job_pid;
+typedef struct FormData_job_run_details {
+    int64 jobId;
+    int64 runId;
+    int32 job_pid;
 #ifdef CATALOG_VARLEN
-	text database;
-	text username;
-	text command;
-	text status;
-	text return_message;
-	timestamptz start_time;
-	timestamptz end_time;
+    text database;
+    text username;
+    text command;
+    text status;
+    text return_message;
+    timestamptz start_time;
+    timestamptz end_time;
 #endif
 } FormData_job_run_details;
 
-typedef FormData_job_run_details *Form_job_run_details;
+typedef FormData_job_run_details* Form_job_run_details;
 
 #define Natts_job_run_details 10
 #define Anum_job_run_details_jobid 1

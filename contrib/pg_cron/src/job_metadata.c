@@ -11,6 +11,7 @@
 
 #include "postgres.h"
 #include "fmgr.h"
+#include "opengauss.h"
 #include "miscadmin.h"
 
 #include "cron.h"
@@ -21,7 +22,7 @@
 #include "access/genam.h"
 #include "access/hash.h"
 #include "access/heapam.h"
-#include "access/htup_details.h"
+#include "access/htup.h"
 #include "access/skey.h"
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -36,7 +37,8 @@
 #include "commands/trigger.h"
 #include "postmaster/postmaster.h"
 #include "pgstat.h"
-#include "storage/lock.h"
+#include "storage/lock/lock.h"
+#include "storage/lmgr.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
@@ -96,19 +98,25 @@ static bool TryParseInterval(char *scheduleText, uint32 *secondsInterval);
 
 
 /* SQL-callable functions */
+extern "C" Datum cron_schedule(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(cron_schedule);
+extern "C" Datum cron_schedule_named(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(cron_schedule_named);
+extern "C" Datum cron_unschedule(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(cron_unschedule);
+extern "C" Datum cron_unschedule_named(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(cron_unschedule_named);
+extern "C" Datum cron_job_cache_invalidate(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(cron_job_cache_invalidate);
+extern "C" Datum cron_alter_job(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(cron_alter_job);
 
 
 /* global variables */
-static MemoryContext CronJobContext = NULL;
-static HTAB *CronJobHash = NULL;
-static Oid CachedCronJobRelationId = InvalidOid;
-bool CronJobCacheValid = false;
+static THR_LOCAL MemoryContext CronJobContext = NULL;
+static THR_LOCAL HTAB *CronJobHash = NULL;
+static THR_LOCAL Oid CachedCronJobRelationId = InvalidOid;
+THR_LOCAL bool CronJobCacheValid = false;
 char *CronHost = "localhost";
 bool EnableSuperuserJobs = true;
 
@@ -176,7 +184,7 @@ GetCronJob(int64 jobId)
 	int64 hashKey = jobId;
 	bool isPresent = false;
 
-	job = hash_search(CronJobHash, &hashKey, HASH_FIND, &isPresent);
+	job = (CronJob *) hash_search(CronJobHash, &hashKey, HASH_FIND, &isPresent);
 
 	return job;
 }
@@ -246,11 +254,7 @@ ScheduleCronJob(text *scheduleText, text *commandText, text *databaseText,
 	if (jobnameText != NULL)
 	{
 		appendStringInfo(&querybuf, ", $8) ");
-		appendStringInfo(&querybuf, "on conflict on constraint jobname_username_uniq ");
-		appendStringInfo(&querybuf, "do update set ");
-		appendStringInfo(&querybuf, "schedule = EXCLUDED.schedule, ");
-		appendStringInfo(&querybuf, "command = EXCLUDED.command, ");
-		appendStringInfo(&querybuf, "database = EXCLUDED.database");
+
 	}
 	else
 	{
@@ -345,11 +349,21 @@ ScheduleCronJob(text *scheduleText, text *commandText, text *databaseText,
 		elog(ERROR, "SPI_connect failed");
 	}
 
-	if (SPI_execute_with_args(querybuf.data, argCount, argTypes, argValues, NULL,
-							  false, 1) != SPI_OK_INSERT_RETURNING)
-	{
-		elog(ERROR, "SPI_exec failed: %s", querybuf.data);
+	/* openGauss rejects ON CONFLICT on RLS tables. Serialize named upserts
+	 * with ordinary writers and retain the original per-owner uniqueness. */
+	bool updated = false;
+	if (jobnameText != NULL) {
+		LockRelationOid(CronJobRelationId(), ShareRowExclusiveLock);
+		const char *update = "UPDATE cron.job SET schedule=$1, command=$2, database=$5 "
+			"WHERE jobname=$8 AND username=$6 RETURNING jobid";
+		if (SPI_execute_with_args(update, argCount, argTypes, argValues, NULL, false, 1)
+			!= SPI_OK_UPDATE_RETURNING)
+			elog(ERROR, "could not update named cron job");
+		updated = SPI_processed > 0;
 	}
+	if (!updated && SPI_execute_with_args(querybuf.data, argCount, argTypes, argValues, NULL,
+							  false, 1) != SPI_OK_INSERT_RETURNING)
+		elog(ERROR, "SPI_exec failed: %s", querybuf.data);
 
 	if (SPI_processed <= 0)
 	{
@@ -527,52 +541,29 @@ cron_schedule_named(PG_FUNCTION_ARGS)
 int64
 NextRunId(void)
 {
-	text *sequenceName = NULL;
-	Oid sequenceId = InvalidOid;
-	List *sequenceNameList = NIL;
-	RangeVar *sequenceVar = NULL;
-	Datum sequenceIdDatum = InvalidOid;
-	Oid savedUserId = InvalidOid;
-	int savedSecurityContext = 0;
-	Datum runIdDatum = 0;
-	int64 runId = 0;
-	bool failOK = true;
 	MemoryContext originalContext = CurrentMemoryContext;
-
+	Oid savedUserId;
+	int savedSecurityContext;
+	int64 runId = 0;
 	StartTransactionCommand();
 	PushActiveSnapshot(GetTransactionSnapshot());
-
-	if (!JobRunDetailsTableExists())
-	{
-		PopActiveSnapshot();
-		CommitTransactionCommand();
-		MemoryContextSwitchTo(originalContext);
-
-		/* if the job_run_details table is not yet created, the run ID is not used */
-		return 0;
+	if (JobRunDetailsTableExists()) {
+		GetUserIdAndSecContext(&savedUserId, &savedSecurityContext);
+		SetUserIdAndSecContext(CronExtensionOwner(), SECURITY_LOCAL_USERID_CHANGE);
+		if (SPI_connect() != SPI_OK_CONNECT)
+			elog(ERROR, "SPI_connect failed");
+		/* openGauss nextval can return numeric; let SQL perform the cast. */
+		if (SPI_execute("SELECT pg_catalog.nextval('cron.runid_seq')::bigint", false, 1)
+			!= SPI_OK_SELECT || SPI_processed != 1)
+			elog(ERROR, "could not allocate cron run ID");
+		bool isnull;
+		runId = DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1, &isnull));
+		SPI_finish();
+		SetUserIdAndSecContext(savedUserId, savedSecurityContext);
 	}
-
-	/* resolve relationId from passed in schema and relation name */
-	sequenceName = cstring_to_text(RUN_ID_SEQUENCE_NAME);
-	sequenceNameList = textToQualifiedNameList(sequenceName);
-	sequenceVar = makeRangeVarFromNameList(sequenceNameList);
-	sequenceId = RangeVarGetRelid(sequenceVar, NoLock, failOK);
-	sequenceIdDatum = ObjectIdGetDatum(sequenceId);
-
-	GetUserIdAndSecContext(&savedUserId, &savedSecurityContext);
-	SetUserIdAndSecContext(CronExtensionOwner(), SECURITY_LOCAL_USERID_CHANGE);
-
-	/* generate new and unique colocation id from sequence */
-	runIdDatum = DirectFunctionCall1(nextval_oid, sequenceIdDatum);
-
-	SetUserIdAndSecContext(savedUserId, savedSecurityContext);
-
-	runId = DatumGetInt64(runIdDatum);
-
 	PopActiveSnapshot();
 	CommitTransactionCommand();
 	MemoryContextSwitchTo(originalContext);
-
 	return runId;
 }
 
@@ -635,7 +626,7 @@ cron_unschedule(PG_FUNCTION_ARGS)
 	bool indexOK = true;
 	HeapTuple heapTuple = NULL;
 
-	cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, false);
+	cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, true);
 	cronJobIndexId = get_relname_relid(JOB_ID_INDEX_NAME, cronSchemaId);
 
 	cronJobsTable = table_open(CronJobRelationId(), RowExclusiveLock);
@@ -837,7 +828,7 @@ CronJobRelationId(void)
 {
 	if (CachedCronJobRelationId == InvalidOid)
 	{
-		Oid cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, false);
+		Oid cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, true);
 
 		CachedCronJobRelationId = get_relname_relid(JOBS_TABLE_NAME, cronSchemaId);
 	}
@@ -881,7 +872,15 @@ LoadCronJobList(void)
 		return NIL;
 	}
 
-	cronJobTable = table_open(CronJobRelationId(), AccessShareLock);
+	/* Extension removal may commit between the catalog check and open. */
+	cronJobTable = try_relation_open(CronJobRelationId(), AccessShareLock);
+	if (cronJobTable == NULL) {
+		CachedCronJobRelationId = InvalidOid;
+		PopActiveSnapshot();
+		CommitTransactionCommand();
+		MemoryContextSwitchTo(originalContext);
+		return NIL;
+	}
 
 	scanDescriptor = systable_beginscan(cronJobTable,
 										InvalidOid, false,
@@ -963,7 +962,7 @@ TupleToCronJob(TupleDesc tupleDescriptor, HeapTuple heapTuple)
 								  tupleDescriptor, &isNull);
 
 	jobKey = DatumGetInt64(jobId);
-	job = hash_search(CronJobHash, &jobKey, HASH_ENTER, &isPresent);
+	job = (CronJob *) hash_search(CronJobHash, &jobKey, HASH_ENTER, &isPresent);
 
 	job->jobId = DatumGetInt64(jobId);
 	job->scheduleText = TextDatumGetCString(schedule);
@@ -973,7 +972,7 @@ TupleToCronJob(TupleDesc tupleDescriptor, HeapTuple heapTuple)
 	job->userName = TextDatumGetCString(userName);
 	job->database = TextDatumGetCString(database);
 
-	if (HeapTupleHeaderGetNatts(heapTuple->t_data) >= Anum_cron_job_active)
+	if (HeapTupleHeaderGetNatts(heapTuple->t_data, tupleDescriptor) >= Anum_cron_job_active)
 	{
 		Datum active = heap_getattr(heapTuple, Anum_cron_job_active,
 								tupleDescriptor, &isNull);
@@ -1050,11 +1049,11 @@ PgCronHasBeenLoaded(void)
 	if (extensionPresent)
 	{
 		/* check if pg_cron extension objects are still being created */
-		if (creating_extension && CurrentExtensionObject == extensionOid)
+		if (creating_extension && u_sess->cmd_cxt.CurrentExtensionObject == extensionOid)
 		{
 			extensionScriptExecuted = false;
 		}
-		else if (IsBinaryUpgrade)
+		else if (u_sess->proc_cxt.IsBinaryUpgrade)
 		{
 			extensionScriptExecuted = false;
 		}
@@ -1134,7 +1133,7 @@ InsertJobRunDetail(int64 runId, int64 *jobId, char *database, char *username, ch
 }
 
 void
-UpdateJobRunDetail(int64 runId, int32 *job_pid, char *status, char *return_message, TimestampTz *start_time,
+UpdateJobRunDetail(int64 runId, int64 *job_pid, char *status, char *return_message, TimestampTz *start_time,
                                                                         TimestampTz *end_time)
 {
 	StringInfoData querybuf;
@@ -1169,8 +1168,8 @@ UpdateJobRunDetail(int64 runId, int32 *job_pid, char *status, char *return_messa
 
 	/* add the fields to be updated */
 	if (job_pid != NULL) {
-		argTypes[i] = INT4OID;
-		argValues[i] = Int32GetDatum(*job_pid);
+		argTypes[i] = INT8OID;
+		argValues[i] = Int64GetDatum(*job_pid);
 		i++;
 		appendStringInfo(&querybuf, " job_pid = $%d,", i);
 	}
@@ -1487,7 +1486,7 @@ GetCronStatus(CronStatus cronstatus)
 static bool
 JobRunDetailsTableExists(void)
 {
-	Oid cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, false);
+	Oid cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, true);
 	Oid jobRunDetailsTableOid = get_relname_relid(JOB_RUN_DETAILS_TABLE_NAME,
 												  cronSchemaId);
 
@@ -1500,7 +1499,7 @@ JobRunDetailsTableExists(void)
 static bool
 JobTableExists(void)
 {
-	Oid cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, false);
+	Oid cronSchemaId = get_namespace_oid(CRON_SCHEMA_NAME, true);
 	Oid jobTableOid = get_relname_relid(JOBS_TABLE_NAME,
 												cronSchemaId);
 
@@ -1534,7 +1533,7 @@ ParseSchedule(char *scheduleText)
 	 */
 	if (TryParseInterval(scheduleText, &secondsInterval))
 	{
-		schedule = calloc(sizeof(entry), sizeof(char));
+		schedule = (entry *) calloc(sizeof(entry), sizeof(char));
 		schedule->secondsInterval = secondsInterval;
 		return schedule;
 	}
@@ -1548,13 +1547,22 @@ ParseSchedule(char *scheduleText)
  * TryParseInterval returns whether scheduleText is of the form
  * <positive number> second[s].
  */
+/* ASCII-only schedule keywords; no dependency on unexported core helpers. */
+static char *CronAsciiLower(const char *input)
+{
+    char *result = pstrdup(input);
+    for (char *c = result; *c; ++c)
+        if (*c >= 'A' && *c <= 'Z') *c += 'a' - 'A';
+    return result;
+}
+
 static bool
 TryParseInterval(char *scheduleText, uint32 *secondsInterval)
 {
 	char lastChar = '\0';
 	char plural = '\0';
 	char extra = '\0';
-	char *lowercaseSchedule = asc_tolower(scheduleText, strlen(scheduleText));
+	char *lowercaseSchedule = CronAsciiLower(scheduleText);
 
 	int numParts = sscanf(lowercaseSchedule, " %u secon%c%c %c", secondsInterval,
 						  &lastChar, &plural, &extra);

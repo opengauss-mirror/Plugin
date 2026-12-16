@@ -1,0 +1,36 @@
+REGRESS = opengauss_basic
+MODULE_big = pg_cron
+OBJS = build-kernel/src/pg_cron.o build-kernel/src/job_metadata.o build-kernel/src/task_states.o build-kernel/src/entry.o build-kernel/src/misc.o build-kernel/src/opengauss.o
+EXTENSION = pg_cron
+DATA = pg_cron--1.0--1.1.sql pg_cron--1.1--1.2.sql pg_cron--1.2--1.3.sql pg_cron--1.3--1.4.sql pg_cron--1.4--1.4-1.sql pg_cron--1.4-1--1.5.sql pg_cron--1.5--1.6.sql
+PG_CPPFLAGS += -DPG_CRON_OPENGAUSS
+DATA_built = build-kernel/pg_cron--1.0.sql build-kernel/pg_cron--1.6.sql
+PG_CPPFLAGS += -Iinclude -I../../src/include/port -I../../src/include/libpq -I../../src/common/interfaces/libpq
+# Native configure/Make builds: inherit the kernel's configuration and ABI.
+.DEFAULT_GOAL := all
+subdir = contrib/$(notdir $(CURDIR))
+top_builddir = ../..
+include $(top_builddir)/src/Makefile.global
+include $(top_srcdir)/contrib/contrib-global.mk
+
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC
+
+# PostgreSQL imports retain .c names but use openGauss's C++ compiler.
+build-kernel/%.o: %.c $(wildcard *.h include/*.h src/*.h)
+	@$(MKDIR_P) $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++ -c $< -o $@
+
+build-kernel/%.control: %.control
+	@$(MKDIR_P) $(dir $@)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+
+SHLIB_LINK += $(libpq) -lpthread
+# Prefer the just-built openGauss libpq over a system PostgreSQL installation.
+override LDFLAGS := -L$(libpq_builddir) $(LDFLAGS)
+build-kernel/pg_cron--1.0.sql: pg_cron.sql
+	@$(MKDIR_P) $(dir $@)
+	cp $< $@
+build-kernel/pg_cron--1.6.sql: pg_cron.sql $(DATA)
+	@$(MKDIR_P) $(dir $@)
+	cat $^ > $@

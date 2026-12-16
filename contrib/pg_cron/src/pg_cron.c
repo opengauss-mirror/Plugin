@@ -15,16 +15,17 @@
 
 #include "postgres.h"
 #include "fmgr.h"
+#include "opengauss.h"
 
 /* these are always necessary for a bgworker */
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
 #include "storage/ipc.h"
-#include "storage/latch.h"
-#include "storage/lwlock.h"
+
+#include "storage/lock/lwlock.h"
 #include "storage/proc.h"
-#include "storage/shm_mq.h"
-#include "storage/shm_toc.h"
+
+
 #include "storage/shmem.h"
 
 /* these headers are used by this particular worker's code */
@@ -48,7 +49,7 @@
 
 #include "access/genam.h"
 #include "access/heapam.h"
-#include "access/htup_details.h"
+#include "access/htup.h"
 #include "access/printtup.h"
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -67,7 +68,7 @@
 #endif
 #include "lib/stringinfo.h"
 #include "libpq-fe.h"
-#include "libpq/pqmq.h"
+
 #include "libpq/pqsignal.h"
 #include "mb/pg_wchar.h"
 #include "parser/analyze.h"
@@ -83,7 +84,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
-#include "utils/timeout.h"
+
 #include "utils/timestamp.h"
 #if (PG_VERSION_NUM >= 100000)
 #include "utils/varlena.h"
@@ -118,12 +119,11 @@ typedef enum
 } ClockProgress;
 
 /* forward declarations */
-void _PG_init(void);
-void _PG_fini(void);
+extern "C" void _PG_init(void);
+extern "C" void _PG_fini(void);
 static void pg_cron_sigterm(SIGNAL_ARGS);
 static void pg_cron_sighup(SIGNAL_ARGS);
 PGDLLEXPORT void PgCronLauncherMain(Datum arg);
-PGDLLEXPORT void CronBackgroundWorker(Datum arg);
 
 static void StartAllPendingRuns(List *taskList, TimestampTz currentTime);
 static void StartPendingRuns(CronTask *task, ClockProgress clockProgress,
@@ -153,19 +153,19 @@ static void bgw_generate_returned_message(StringInfoData *display_msg, ErrorData
 char *CronTableDatabaseName = "postgres";
 static bool CronLogStatement = true;
 static bool CronLogRun = true;
-static bool CronReloadConfig = false;
+static THR_LOCAL bool CronReloadConfig = false;
 
 /* flags set by signal handlers */
-static volatile sig_atomic_t got_sigterm = false;
+static THR_LOCAL volatile sig_atomic_t got_sigterm = false;
 
 /* global variables */
 static int CronTaskStartTimeout = 10000; /* maximum connection time */
 static const int MaxWait = 1000; /* maximum time in ms that poll() can block */
-static bool RebootJobsScheduled = false;
-static int RunningTaskCount = 0;
+static THR_LOCAL bool RebootJobsScheduled = false;
+static THR_LOCAL int RunningTaskCount = 0;
 static int MaxRunningTasks = 0;
-static int CronLogMinMessages = WARNING;
-static bool UseBackgroundWorkers = false;
+static THR_LOCAL int CronLogMinMessages = WARNING;
+static bool UseBackgroundWorkers = true;
 
 char  *cron_timezone = NULL;
 
@@ -194,9 +194,8 @@ static const char *cron_error_severity(int elevel);
 void
 _PG_init(void)
 {
-	BackgroundWorker worker;
 
-	if (IsBinaryUpgrade)
+	if (u_sess->proc_cxt.IsBinaryUpgrade)
 	{
 		return;
 	}
@@ -209,7 +208,7 @@ _PG_init(void)
 	}
 
 	/* watch for invalidation events */
-	CacheRegisterRelcacheCallback(InvalidateJobCacheCallback, (Datum) 0);
+	CacheRegisterSessionRelcacheCallback(InvalidateJobCacheCallback, (Datum) 0);
 
 	DefineCustomStringVariable(
 		"cron.database_name",
@@ -266,7 +265,7 @@ _PG_init(void)
 		gettext_noop("Use background workers instead of client sessions."),
 		NULL,
 		&UseBackgroundWorkers,
-		false,
+		true,
 		PGC_POSTMASTER,
 		GUC_SUPERUSER_ONLY,
 		NULL, NULL, NULL);
@@ -327,23 +326,8 @@ _PG_init(void)
 		GUC_SUPERUSER_ONLY,
 		check_timezone, NULL, NULL);
 
-	/* set up common data for all our workers */
-	worker.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
-	worker.bgw_start_time = BgWorkerStart_RecoveryFinished;
-	worker.bgw_restart_time = 1;
-#if (PG_VERSION_NUM < 100000)
-	worker.bgw_main = PgCronLauncherMain;
-#endif
-	worker.bgw_main_arg = Int32GetDatum(0);
-	worker.bgw_notify_pid = 0;
-	sprintf(worker.bgw_library_name, "pg_cron");
-	sprintf(worker.bgw_function_name, "PgCronLauncherMain");
-	snprintf(worker.bgw_name, BGW_MAXLEN, "pg_cron launcher");
-#if (PG_VERSION_NUM >= 110000)
-	snprintf(worker.bgw_type, BGW_MAXLEN, "pg_cron launcher");
-#endif
+	CronRegisterLauncher();
 
-	RegisterBackgroundWorker(&worker);
 }
 
 
@@ -566,15 +550,6 @@ PgCronLauncherMain(Datum arg)
 	pqsignal(SIGINT, SIG_IGN);
 	pqsignal(SIGTERM, pg_cron_sigterm);
 
-	/* We're now ready to receive signals */
-	BackgroundWorkerUnblockSignals();
-
-	/* Connect to our database */
-#if (PG_VERSION_NUM < 110000)
-	BackgroundWorkerInitializeConnection(CronTableDatabaseName, NULL);
-#else
-	BackgroundWorkerInitializeConnection(CronTableDatabaseName, NULL, 0);
-#endif
 
 	/* Make pg_cron recognisable in pg_stat_activity */
 	pgstat_report_appname("pg_cron scheduler");
@@ -670,10 +645,30 @@ PgCronLauncherMain(Datum arg)
 
 	ereport(LOG, (errmsg("pg_cron scheduler shutting down")));
 
-	/* return error code to trigger restart */
-	proc_exit(1);
+	/* Native worker cleanup runs after returning; the postmaster hook restarts it. */
+	return;
 }
 
+
+/* A thread exit does not close process file descriptors as a PG exit does. */
+void CronCleanupConnections(void)
+{
+    List *tasks = CurrentTaskList();
+    ListCell *cell;
+    foreach(cell, tasks) {
+        CronTask *task = (CronTask *)lfirst(cell);
+        if (task->connection) {
+            PGcancel *cancel = PQgetCancel(task->connection);
+            if (cancel) {
+                char error[256];
+                PQcancel(cancel, error, sizeof(error));
+                PQfreeCancel(cancel);
+            }
+            PQfinish(task->connection);
+            task->connection = NULL;
+        }
+    }
+}
 
 /*
  * StartPendingRuns goes through the list of tasks and kicks of
@@ -683,7 +678,7 @@ PgCronLauncherMain(Datum arg)
 static void
 StartAllPendingRuns(List *taskList, TimestampTz currentTime)
 {
-	static TimestampTz lastMinute = 0;
+	static THR_LOCAL TimestampTz lastMinute = 0;
 
 	int minutesPassed = 0;
 	ListCell *taskCell = NULL;
@@ -1127,7 +1122,7 @@ PollForTasks(List *taskList)
 			continue;
 		}
 
-		if (task->state == CRON_TASK_CONNECTING ||
+		if (task->state == CRON_TASK_GETTING_PID || task->state == CRON_TASK_CONNECTING ||
 			task->state == CRON_TASK_SENDING)
 		{
 			/*
@@ -1144,7 +1139,7 @@ PollForTasks(List *taskList)
 		pollFileDescriptor = &pollFDs[activeTaskCount];
 		polledTasks[activeTaskCount] = task;
 
-		if (task->state == CRON_TASK_CONNECTING ||
+		if (task->state == CRON_TASK_GETTING_PID || task->state == CRON_TASK_CONNECTING ||
 			task->state == CRON_TASK_SENDING ||
 			task->state == CRON_TASK_BGW_RUNNING ||
 			task->state == CRON_TASK_RUNNING)
@@ -1331,6 +1326,8 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 			if (!UseBackgroundWorkers)
 			{
 				const char *clientEncoding = GetDatabaseEncodingName();
+				char *password = CronReadPassword(cronJob->nodeName, cronJob->nodePort,
+					cronJob->database, cronJob->userName);
 				char nodePortString[12];
 				TimestampTz startDeadline = 0;
 
@@ -1341,6 +1338,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 					"client_encoding",
 					"dbname",
 					"user",
+					"password",
 					NULL
 					};
 				const char *valueArray[] = {
@@ -1350,6 +1348,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 					clientEncoding,
 					cronJob->database,
 					cronJob->userName,
+					password,
 					NULL
 				};
 				sprintf(nodePortString, "%d", cronJob->nodePort);
@@ -1365,6 +1364,10 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 				}
 
 				connection = PQconnectStartParams(keywordArray, valueArray, false);
+				if (password) {
+					memset_s(password, strlen(password), 0, strlen(password));
+					pfree(password);
+				}
 				PQsetnonblocking(connection, 1);
 
 				connectionStatus = PQstatus(connection);
@@ -1374,7 +1377,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 					task->connection = connection;
 
 					task->errorMessage = "connection failed";
-					task->pollingStatus = 0;
+					task->pollingStatus = (PostgresPollingStatusType) 0;
 					task->state = CRON_TASK_ERROR;
 					break;
 				}
@@ -1396,164 +1399,25 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 
 		case CRON_TASK_BGW_START:
 		{
-
-			BackgroundWorker worker;
-			pid_t pid;
-			shm_toc_estimator e;
-			shm_toc *toc;
-			char *database;
-			char *username;
-			char *command;
-			MemoryContext oldcontext;
-			shm_mq *mq;
-			Size segsize;
-			BackgroundWorkerHandle *handle;
-			BgwHandleStatus status;
-			bool registered;
-			TimestampTz startDeadline = 0;
-
-			/* break in the previous case has not been reached
-			 * checking just for extra precaution
-			 */
-			Assert(UseBackgroundWorkers);
-			#if PG_VERSION_NUM < 100000
-				Assert(CurrentResourceOwner == NULL);
-				CurrentResourceOwner = ResourceOwnerCreate(NULL, "pg_cron_worker");
-			#endif
-
-			#define QUEUE_SIZE ((Size) 65536)
-
-			/*
-			 * Create the shared memory that we will pass to the background
-			 * worker process.  We use DSM_CREATE_NULL_IF_MAXSEGMENTS so that we
-			 * do not ERROR here.  This way, we can mark the job as failed and
-			 * keep the launcher process running normally.
-			 */
-			shm_toc_initialize_estimator(&e);
-			shm_toc_estimate_chunk(&e, strlen(cronJob->database) + 1);
-			shm_toc_estimate_chunk(&e, strlen(cronJob->userName) + 1);
-			shm_toc_estimate_chunk(&e, strlen(cronJob->command) + 1);
-			shm_toc_estimate_chunk(&e, QUEUE_SIZE);
-			shm_toc_estimate_keys(&e, PG_CRON_NKEYS);
-			segsize = shm_toc_estimate(&e);
-
-			task->seg = dsm_create(segsize, DSM_CREATE_NULL_IF_MAXSEGMENTS);
-			if (task->seg == NULL)
-			{
-				task->state = CRON_TASK_ERROR;
-				task->errorMessage = "unable to create a DSM segment; more "
-								"details may be available in the server log";
-
-				ereport(WARNING,
-					(errmsg("max number of DSM segments may has been reached")));
-
-				break;
-			}
-
-			toc = shm_toc_create(PG_CRON_MAGIC, dsm_segment_address(task->seg), segsize);
-
-			database = shm_toc_allocate(toc, strlen(cronJob->database) + 1);
-			strcpy(database, cronJob->database);
-			shm_toc_insert(toc, PG_CRON_KEY_DATABASE, database);
-
-			username = shm_toc_allocate(toc, strlen(cronJob->userName) + 1);
-			strcpy(username, cronJob->userName);
-			shm_toc_insert(toc, PG_CRON_KEY_USERNAME, username);
-
-			command = shm_toc_allocate(toc, strlen(cronJob->command) + 1);
-			strcpy(command, cronJob->command);
-			shm_toc_insert(toc, PG_CRON_KEY_COMMAND, command);
-
-			mq = shm_mq_create(shm_toc_allocate(toc, QUEUE_SIZE), QUEUE_SIZE);
-			shm_toc_insert(toc, PG_CRON_KEY_QUEUE, mq);
-			shm_mq_set_receiver(mq, MyProc);
-
-			/*
-			 * Attach the queue before launching a worker, so that we'll automatically
-			 * detach the queue if we error out.  (Otherwise, the worker might sit
-			 * there trying to write the queue long after we've gone away.)
-			 */
-			oldcontext = MemoryContextSwitchTo(TopMemoryContext);
-			task->sharedMemoryQueue = shm_mq_attach(mq, task->seg, NULL);
-			MemoryContextSwitchTo(oldcontext);
-
-			/*
-			 * Prepare the background worker.
-			 *
-			 */
-			memset(&worker, 0, sizeof(BackgroundWorker));
-			worker.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
-			worker.bgw_start_time = BgWorkerStart_ConsistentState;
-			worker.bgw_restart_time = BGW_NEVER_RESTART;
-			sprintf(worker.bgw_library_name, "pg_cron");
-			sprintf(worker.bgw_function_name, "CronBackgroundWorker");
-#if (PG_VERSION_NUM >= 110000)
-			snprintf(worker.bgw_type, BGW_MAXLEN, "pg_cron");
-#endif
-			snprintf(worker.bgw_name, BGW_MAXLEN, "pg_cron worker");
-			worker.bgw_main_arg = UInt32GetDatum(dsm_segment_handle(task->seg));
-			worker.bgw_notify_pid = MyProcPid;
-
-			/*
-			 * Start the worker process.
-			 */
 			if (CronLogStatement)
-			{
-				ereport(LOG, (errmsg("cron job " INT64_FORMAT " %s: %s",
-										 jobId, GetCronStatus(CRON_STATUS_STARTING), command)));
-			}
-
-			/* If no no background worker slots are currently available
-			 * let's try until we reach jobStartupTimeout
-			 */
-			startDeadline = TimestampTzPlusMilliseconds(currentTime,
-										CronTaskStartTimeout);
-			task->startDeadline = startDeadline;
-			do
-			{
-				registered = RegisterDynamicBackgroundWorker(&worker, &handle);
-			}
-			while (!registered && !jobStartupTimeout(task, GetCurrentTimestamp()));
-
-			if (!registered)
-			{
-				dsm_detach(task->seg);
-				task->seg = NULL;
+				ereport(LOG, (errmsg("cron job " INT64_FORMAT " starting: %s", jobId, cronJob->command)));
+			if (!CronStartJobWorker(task, cronJob)) {
 				task->state = CRON_TASK_ERROR;
-				task->errorMessage = "could not start background process; more "
-									 "details may be available in the server log";
-				ereport(WARNING,
-					(errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
-					errmsg("out of background worker slots"),
-					errhint("You might need to increase max_worker_processes.")));
+				task->errorMessage = "could not start background worker";
 				break;
 			}
-
-			task->startDeadline = 0;
-			task->handle = *handle;
-			status = WaitForBackgroundWorkerStartup(&task->handle, &pid);
-			if (status != BGWH_STARTED && status != BGWH_STOPPED)
-			{
-				dsm_detach(task->seg);
-				task->seg = NULL;
-				task->state = CRON_TASK_ERROR;
-				task->errorMessage = "could not start background process; more "
-									 "details may be available in the server log";
-				break;
-			}
-
 			task->lastStartTime = GetCurrentTimestamp();
-
-			if (CronLogRun)
+			if (CronLogRun) {
+				int64 pid = CronJobWorkerPid(task);
 				UpdateJobRunDetail(task->runId, &pid, GetCronStatus(CRON_STATUS_RUNNING), NULL, &task->lastStartTime, NULL);
-
+			}
 			task->state = CRON_TASK_BGW_RUNNING;
 			break;
 		}
 
 		case CRON_TASK_CONNECTING:
 		{
-			PostgresPollingStatusType pollingStatus = 0;
+			PostgresPollingStatusType pollingStatus = (PostgresPollingStatusType) 0;
 
 			Assert(!UseBackgroundWorkers);
 
@@ -1570,7 +1434,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 			if (connectionStatus == CONNECTION_BAD)
 			{
 				task->errorMessage = "connection failed";
-				task->pollingStatus = 0;
+				task->pollingStatus = (PostgresPollingStatusType) 0;
 				task->state = CRON_TASK_ERROR;
 				break;
 			}
@@ -1585,20 +1449,21 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 			pollingStatus = PQconnectPoll(connection);
 			if (pollingStatus == PGRES_POLLING_OK)
 			{
-				pid_t pid;
-				/* wait for socket to be ready to send a query */
-				task->pollingStatus = PGRES_POLLING_WRITING;
-
-				task->state = CRON_TASK_SENDING;
-
-				pid = (pid_t) PQbackendPID(connection);
-				if (CronLogRun)
-					UpdateJobRunDetail(task->runId, &pid, GetCronStatus(CRON_STATUS_SENDING), NULL, NULL, NULL);
+				/* The wire cancel key is a logical slot in openGauss. Obtain the
+				 * real thread ID asynchronously before sending the user's SQL. */
+				if (!PQsendQuery(connection, "SELECT pg_catalog.pg_backend_pid()")) {
+					task->errorMessage = "could not request job backend PID";
+					task->state = CRON_TASK_ERROR;
+					break;
+				}
+				task->backendPid = 0;
+				task->pollingStatus = PGRES_POLLING_READING;
+				task->state = CRON_TASK_GETTING_PID;
 			}
 			else if (pollingStatus == PGRES_POLLING_FAILED)
 			{
 				task->errorMessage = "connection failed";
-				task->pollingStatus = 0;
+				task->pollingStatus = (PostgresPollingStatusType) 0;
 				task->state = CRON_TASK_ERROR;
 			}
 			else
@@ -1613,6 +1478,37 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 				task->pollingStatus = pollingStatus;
 			}
 
+			break;
+		}
+
+		case CRON_TASK_GETTING_PID:
+		{
+			if (jobCanceled(task) || jobStartupTimeout(task, currentTime)) break;
+			if (!task->isSocketReady) break;
+			if (!PQconsumeInput(connection)) {
+				task->errorMessage = "connection lost while reading backend PID";
+				task->state = CRON_TASK_ERROR;
+				break;
+			}
+			while (!PQisBusy(connection)) {
+				PGresult *result = PQgetResult(connection);
+				if (!result) {
+					if (task->backendPid <= 0) {
+						task->errorMessage = "could not read job backend PID";
+						task->state = CRON_TASK_ERROR;
+					} else {
+						task->pollingStatus = PGRES_POLLING_WRITING;
+						task->state = CRON_TASK_SENDING;
+						if (CronLogRun)
+							UpdateJobRunDetail(task->runId, &task->backendPid,
+								GetCronStatus(CRON_STATUS_SENDING), NULL, NULL, NULL);
+					}
+					break;
+				}
+				if (PQresultStatus(result) == PGRES_TUPLES_OK && PQntuples(result) == 1)
+					task->backendPid = strtoll(PQgetvalue(result, 0, 0), NULL, 10);
+				PQclear(result);
+			}
 			break;
 		}
 
@@ -1642,7 +1538,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 			if (connectionStatus == CONNECTION_BAD)
 			{
 				task->errorMessage = "connection lost";
-				task->pollingStatus = 0;
+				task->pollingStatus = (PostgresPollingStatusType) 0;
 				task->state = CRON_TASK_ERROR;
 				break;
 			}
@@ -1684,7 +1580,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 			if (connectionStatus == CONNECTION_BAD)
 			{
 				task->errorMessage = "connection lost";
-				task->pollingStatus = 0;
+				task->pollingStatus = (PostgresPollingStatusType) 0;
 				task->state = CRON_TASK_ERROR;
 				break;
 			}
@@ -1712,7 +1608,7 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 			PQfinish(connection);
 
 			task->connection = NULL;
-			task->pollingStatus = 0;
+			task->pollingStatus = (PostgresPollingStatusType) 0;
 			task->isSocketReady = false;
 
 			task->state = CRON_TASK_DONE;
@@ -1723,44 +1619,15 @@ ManageCronTask(CronTask *task, TimestampTz currentTime)
 
 		case CRON_TASK_BGW_RUNNING:
 		{
-			pid_t pid;
-
-			Assert(UseBackgroundWorkers);
-
-			/* check if job has been removed */
-			if (jobCanceled(task))
-			{
-				TerminateBackgroundWorker(&task->handle);
-				WaitForBackgroundWorkerShutdown(&task->handle);
-				dsm_detach(task->seg);
-				task->seg = NULL;
-
+			if (jobCanceled(task)) {
+				CronCancelJobWorker(task);
 				break;
 			}
-
-			/* still waiting for job to complete */
-			if (GetBackgroundWorkerPid(&task->handle, &pid) != BGWH_STOPPED)
-			{
-				bool isRunning = true;
-
-				/* process notices and warnings */
-				ProcessBgwTaskFeedback(task, isRunning);
-			}
-			else
-			{
-				bool isRunning = false;
-
-				/* process remaining notices and final task result */
-				ProcessBgwTaskFeedback(task, isRunning);
-
+			if (CronJobWorkerFinished(task)) {
+				ProcessBgwTaskFeedback(task, false);
 				task->state = CRON_TASK_DONE;
-
-				dsm_detach(task->seg);
-
-				task->seg = NULL;
 				RunningTaskCount--;
 			}
-
 			break;
 		}
 
@@ -1868,7 +1735,7 @@ GetTaskFeedback(PGresult *result, CronTask *task)
 		{
 			task->errorMessage = strdup(PQresultErrorMessage(result));
 			task->freeErrorMessage = true;
-			task->pollingStatus = 0;
+			task->pollingStatus = (PostgresPollingStatusType) 0;
 			task->state = CRON_TASK_ERROR;
 
 			if (CronLogRun)
@@ -1885,7 +1752,7 @@ GetTaskFeedback(PGresult *result, CronTask *task)
 		{
 			/* cannot handle COPY input/output */
 			task->errorMessage = "COPY not supported";
-			task->pollingStatus = 0;
+			task->pollingStatus = (PostgresPollingStatusType) 0;
 			task->state = CRON_TASK_ERROR;
 
 			if (CronLogRun)
@@ -1903,12 +1770,12 @@ GetTaskFeedback(PGresult *result, CronTask *task)
 		default:
 		{
 			int tupleCount = PQntuples(result);
-			char *rowString = ngettext("row", "rows",
+			const char *rowString = ngettext("row", "rows",
 										   tupleCount);
 			char  rows[MAXINT8LEN + 1];
 			char  outputrows[MAXINT8LEN + 4 + 1];
 
-			pg_lltoa(tupleCount, rows);
+			snprintf(rows, sizeof(rows), "%d", tupleCount);
 			snprintf(outputrows, sizeof(outputrows), "%s %s", rows, rowString);
 
 			if (CronLogRun)
@@ -1940,190 +1807,33 @@ GetTaskFeedback(PGresult *result, CronTask *task)
 static void
 ProcessBgwTaskFeedback(CronTask *task, bool running)
 {
-	shm_mq_handle *responseq = task->sharedMemoryQueue;
-	TimestampTz end_time;
-
-	Size            nbytes;
-	void       *data;
-	char            msgtype;
-	StringInfoData  msg;
-	shm_mq_result res;
-
-	end_time = GetCurrentTimestamp();
-	/*
-	 * Message-parsing routines operate on a null-terminated StringInfo,
-	 * so we must construct one.
-	 */
-	for (;;)
-	{
-		/* do not wait if the task is running */
-		bool nowait = running;
-
-		/* Get next message. */
-		res = shm_mq_receive(responseq, &nbytes, &data, nowait);
-
-		if (res != SHM_MQ_SUCCESS)
-			break;
-
-		initStringInfo(&msg);
-		resetStringInfo(&msg);
-		enlargeStringInfo(&msg, nbytes);
-		msg.len = nbytes;
-		memcpy(msg.data, data, nbytes);
-		msg.data[nbytes] = '\0';
-		msgtype = pq_getmsgbyte(&msg);
-		switch (msgtype)
-		{
-			case 'N':
-			case 'E':
-				{
-					ErrorData	edata;
-					StringInfoData  display_msg;
-
-					pq_parse_errornotice(&msg, &edata);
-					initStringInfo(&display_msg);
-					bgw_generate_returned_message(&display_msg, edata);
-
-					if (CronLogRun)
-					{
-
-						if (edata.elevel >= ERROR)
-							UpdateJobRunDetail(task->runId, NULL, GetCronStatus(CRON_STATUS_FAILED), display_msg.data, NULL, &end_time);
-						else if (running)
-							UpdateJobRunDetail(task->runId, NULL, NULL, display_msg.data, NULL, NULL);
-						else
-							UpdateJobRunDetail(task->runId, NULL, GetCronStatus(CRON_STATUS_SUCCEEDED), display_msg.data, NULL, &end_time);
-					}
-
-					ereport(LOG, (errmsg("cron job " INT64_FORMAT ": %s",
-									 task->jobId, display_msg.data)));
-					pfree(display_msg.data);
-
-					break;
-				}
-			case 'T':
-					break;
-			case 'C':
-				{
-					const char  *tag = pq_getmsgstring(&msg);
-					char *nonconst_tag;
-					char *cmdTuples;
-
-					nonconst_tag = strdup(tag);
-
-					if (CronLogRun)
-						UpdateJobRunDetail(task->runId, NULL, GetCronStatus(CRON_STATUS_SUCCEEDED), nonconst_tag, NULL, &end_time);
-
-					if (CronLogStatement) {
-						cmdTuples = pg_cron_cmdTuples(nonconst_tag);
-						ereport(LOG, (errmsg("cron job " INT64_FORMAT " COMMAND completed: %s %s",
-											 task->jobId, nonconst_tag, cmdTuples)));
-					}
-
-					free(nonconst_tag);
-					break;
-				}
-			case 'A':
-			case 'D':
-			case 'G':
-			case 'H':
-			case 'W':
-			case 'Z':
-					break;
-			default:
-					elog(WARNING, "unknown message type: %c (%zu bytes)",
-						 msg.data[0], nbytes);
-					break;
-		}
-		pfree(msg.data);
-	}
+	TimestampTz end = GetCurrentTimestamp();
+	char *message;
+	bool success;
+	CronCollectJobWorker(task, &success, &message);
+	if (CronLogRun)
+		UpdateJobRunDetail(task->runId, NULL,
+			GetCronStatus(success ? CRON_STATUS_SUCCEEDED : CRON_STATUS_FAILED),
+			message, NULL, &end);
+	if (CronLogStatement || !success)
+		ereport(LOG, (errmsg("cron job " INT64_FORMAT " %s: %s", task->jobId,
+			success ? "completed" : "failed", message)));
 }
 
-/*
- * Background worker logic.
- */
 void
-CronBackgroundWorker(Datum main_arg)
+CronExecuteWorkerCommand(const char *command)
 {
-	dsm_segment *seg;
-	shm_toc *toc;
-	char *database;
-	char *username;
-	char *command;
-	shm_mq *mq;
-	shm_mq_handle *responseq;
-
-	/* handle SIGTERM like regular backend */
-	pqsignal(SIGTERM, die);
-	BackgroundWorkerUnblockSignals();
-
-	/* Set up a memory context and resource owner. */
-	Assert(CurrentResourceOwner == NULL);
-	CurrentResourceOwner = ResourceOwnerCreate(NULL, "pg_cron");
-	CurrentMemoryContext = AllocSetContextCreate(TopMemoryContext,
-												 "pg_cron worker",
-												 ALLOCSET_DEFAULT_MINSIZE,
-												 ALLOCSET_DEFAULT_INITSIZE,
-												 ALLOCSET_DEFAULT_MAXSIZE);
-
-	/* Set up a dynamic shared memory segment. */
-	seg = dsm_attach(DatumGetInt32(main_arg));
-	if (seg == NULL)
-		ereport(ERROR,
-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-				 errmsg("unable to map dynamic shared memory segment")));
-	toc = shm_toc_attach(PG_CRON_MAGIC, dsm_segment_address(seg));
-	if (toc == NULL)
-		ereport(ERROR,
-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-			   errmsg("bad magic number in dynamic shared memory segment")));
-
-	#if PG_VERSION_NUM < 100000
-		database = shm_toc_lookup(toc, PG_CRON_KEY_DATABASE);
-		username = shm_toc_lookup(toc, PG_CRON_KEY_USERNAME);
-		command = shm_toc_lookup(toc, PG_CRON_KEY_COMMAND);
-		mq = shm_toc_lookup(toc, PG_CRON_KEY_QUEUE);
-	#else
-		database = shm_toc_lookup(toc, PG_CRON_KEY_DATABASE, false);
-		username = shm_toc_lookup(toc, PG_CRON_KEY_USERNAME, false);
-		command = shm_toc_lookup(toc, PG_CRON_KEY_COMMAND, false);
-		mq = shm_toc_lookup(toc, PG_CRON_KEY_QUEUE, false);
-	#endif
-
-	shm_mq_set_sender(mq, MyProc);
-	responseq = shm_mq_attach(mq, seg, NULL);
-	pq_redirect_to_shm_mq(seg, responseq);
-
-#if (PG_VERSION_NUM < 110000)
-	BackgroundWorkerInitializeConnection(database, username);
-#else
-	BackgroundWorkerInitializeConnection(database, username, 0);
-#endif
-
-	/* Prepare to execute the query. */
 	SetCurrentStatementStartTimestamp();
-	debug_query_string = command;
+	t_thrd.postgres_cxt.debug_query_string = command;
+	pgstat_report_appname("pg_cron worker");
 	pgstat_report_activity(STATE_RUNNING, command);
 	StartTransactionCommand();
-	if (StatementTimeout > 0)
-		enable_timeout_after(STATEMENT_TIMEOUT, StatementTimeout);
-	else
-		disable_timeout(STATEMENT_TIMEOUT, false);
-
-	/* Execute the query. */
+	if (u_sess->attr.attr_common.StatementTimeout > 0)
+		enable_sig_alarm(u_sess->attr.attr_common.StatementTimeout, true);
 	ExecuteSqlString(command);
-
-	/* Post-execution cleanup. */
-	disable_timeout(STATEMENT_TIMEOUT, false);
+	disable_sig_alarm(true);
 	CommitTransactionCommand();
 	pgstat_report_activity(STATE_IDLE, command);
-	pgstat_report_stat(true);
-
-	/* Signal that we are done. */
-	ReadyForQuery(DestRemote);
-
-	dsm_detach(seg);
-	proc_exit(0);
 }
 
 /*
@@ -2290,7 +2000,7 @@ ExecuteSqlString(const char *sql)
 		 * any true query results.
 		 */
 		#if PG_VERSION_NUM < 130000
-			EndCommand(completionTag, DestRemote);
+			CronSetWorkerResult(completionTag);
 		#else
 			EndCommand(&qc, DestRemote, false);
 		#endif
@@ -2311,7 +2021,7 @@ ExecuteSqlString(const char *sql)
 static bool
 jobCanceled(CronTask *task)
 {
-    Assert(task->state == CRON_TASK_CONNECTING || \
+    Assert(task->state == CRON_TASK_GETTING_PID || task->state == CRON_TASK_CONNECTING || \
             task->state == CRON_TASK_SENDING || \
             task->state == CRON_TASK_BGW_RUNNING || \
             task->state == CRON_TASK_RUNNING);
@@ -2328,7 +2038,7 @@ jobCanceled(CronTask *task)
          * Technically, pollingStatus is only used by when UseBackgroundWorkers
          * is false, but no damage in setting it in both cases.
          */
-        task->pollingStatus = 0;
+        task->pollingStatus = (PostgresPollingStatusType) 0;
         return true;
     }
 }
@@ -2341,14 +2051,14 @@ jobCanceled(CronTask *task)
 static bool
 jobStartupTimeout(CronTask *task, TimestampTz currentTime)
 {
-    Assert(task->state == CRON_TASK_CONNECTING || \
+    Assert(task->state == CRON_TASK_GETTING_PID || task->state == CRON_TASK_CONNECTING || \
             task->state == CRON_TASK_SENDING || \
             task->state == CRON_TASK_BGW_START);
 
     if (TimestampDifferenceExceeds(task->startDeadline, currentTime, 0))
     {
         task->errorMessage = "job startup timeout";
-        task->pollingStatus = 0;
+        task->pollingStatus = (PostgresPollingStatusType) 0;
         task->state = CRON_TASK_ERROR;
         return true;
     }

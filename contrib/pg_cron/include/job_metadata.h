@@ -17,50 +17,48 @@
 #include "datatype/timestamp.h"
 #endif
 
-typedef enum
-{
-	CRON_STATUS_STARTING,
-	CRON_STATUS_RUNNING,
-	CRON_STATUS_SENDING,
-	CRON_STATUS_CONNECTING,
-	CRON_STATUS_SUCCEEDED,
-	CRON_STATUS_FAILED
+typedef enum {
+    CRON_STATUS_STARTING,
+    CRON_STATUS_RUNNING,
+    CRON_STATUS_SENDING,
+    CRON_STATUS_CONNECTING,
+    CRON_STATUS_SUCCEEDED,
+    CRON_STATUS_FAILED
 } CronStatus;
 
 /* job metadata data structure */
-typedef struct CronJob
-{
-	int64 jobId;
-	char *scheduleText;
-	entry schedule;
-	char *command;
-	char *nodeName;
-	int nodePort;
-	char *database;
-	char *userName;
-	bool active;
-	char *jobName;
+typedef struct CronJob {
+    int64 jobId;
+    char* scheduleText;
+    entry schedule;
+    char* command;
+    char* nodeName;
+    int nodePort;
+    char* database;
+    char* userName;
+    bool active;
+    char* jobName;
 } CronJob;
 
 
 /* global settings */
-extern char *CronHost;
-extern bool CronJobCacheValid;
+extern char* CronHost;
+extern THR_LOCAL bool CronJobCacheValid;
 extern bool EnableSuperuserJobs;
 
 
 /* functions for retrieving job metadata */
 extern void InitializeJobMetadataCache(void);
 extern void ResetJobMetadataCache(void);
-extern List * LoadCronJobList(void);
-extern CronJob * GetCronJob(int64 jobId);
+extern List* LoadCronJobList(void);
+extern CronJob* GetCronJob(int64 jobId);
 
-extern void InsertJobRunDetail(int64 runId, int64 *jobId, char *database, char *username, char *command, char *status);
-extern void UpdateJobRunDetail(int64 runId, int32 *job_pid, char *status, char *return_message, TimestampTz *start_time,
-									TimestampTz *end_time);
+extern void InsertJobRunDetail(int64 runId, int64* jobId, char* database, char* username, char* command, char* status);
+extern void UpdateJobRunDetail(int64 runId, int64* job_pid, char* status, char* return_message, TimestampTz* start_time,
+    TimestampTz* end_time);
 extern int64 NextRunId(void);
 extern void MarkPendingRunsAsFailed(void);
-extern char *GetCronStatus(CronStatus cronstatus);
+extern char* GetCronStatus(CronStatus cronstatus);
 
 extern void InvalidateJobCacheCallback(Datum argument, Oid relationId);
 

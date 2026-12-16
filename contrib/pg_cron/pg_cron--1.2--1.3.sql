@@ -4,7 +4,7 @@ CREATE SEQUENCE cron.runid_seq;
 CREATE TABLE cron.job_run_details (
 	jobid bigint,
 	runid bigint primary key default pg_catalog.nextval('cron.runid_seq'),
-	job_pid integer,
+	job_pid bigint,
 	database text,
 	username text,
 	command text,

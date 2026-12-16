@@ -34,24 +34,24 @@
 #include <stdio.h>
 #include <bitstring.h>
 #if SYS_TIME_H
-# include <sys/time.h>
+#include <sys/time.h>
 #else
-# include <time.h>
+#include <time.h>
 #endif
 
-	/* these are really immutable, and are
+/* these are really immutable, and are
 	 *   defined for symbolic convenience only
 	 * TRUE, FALSE, and ERR must be distinct
 	 * ERR must be < OK.
 	 */
 #define TRUE		1
 #define FALSE		0
-	/* system calls return this on success */
+/* system calls return this on success */
 #define OK		0
-	/*   or this on error */
+/*   or this on error */
 #define ERR		(-1)
 
-	/* turn this on to get '-x' code */
+/* turn this on to get '-x' code */
 #ifndef DEBUGGING
 #define DEBUGGING	FALSE
 #endif
@@ -71,7 +71,7 @@
 #define	ROOT_UID	0	/* don't change this, it really must be root */
 #define	ROOT_USER	"root"	/* ditto */
 
-				/* NOTE: these correspond to DebugFlagNames,
+/* NOTE: these correspond to DebugFlagNames,
 				 *	defined below.
 				 */
 #define	DEXT		0x0001	/* extend flag for other debug masks */
@@ -115,7 +115,7 @@
 
 #define	MkLower(ch)	(isupper(ch) ? tolower(ch) : ch)
 #define	MkUpper(ch)	(islower(ch) ? toupper(ch) : ch)
-#define	Set_LineNum(ln)	{Debug(DPARS|DEXT,("linenum=%d\n",ln)); \
+#define	Set_LineNum(ln)	{Debug(DPARS|DEXT, ("linenum=%d\n", ln)); \
 			 LineNumber = ln; \
 			}
 
@@ -148,24 +148,24 @@ typedef int time_min;
 #define	LAST_DOW	7
 #define	DOW_COUNT	(LAST_DOW - FIRST_DOW + 1)
 
-			/* each user's crontab will be held as a list of
+/* each user's crontab will be held as a list of
 			 * the following structure.
 			 *
 			 * These are the cron commands.
 			 */
 
-typedef	struct _entry {
-	struct _entry	*next;
-	uid_t		uid;	
-	gid_t		gid;
-	char		**envp;
-	int         secondsInterval;
-	bitstr_t	bit_decl(minute, MINUTE_COUNT);
-	bitstr_t	bit_decl(hour,   HOUR_COUNT);
-	bitstr_t	bit_decl(dom,    DOM_COUNT);
-	bitstr_t	bit_decl(month,  MONTH_COUNT);
-	bitstr_t	bit_decl(dow,    DOW_COUNT);
-	int		flags;
+typedef struct _entry {
+    struct _entry* next;
+    uid_t uid;
+    gid_t gid;
+    char** envp;
+    int secondsInterval;
+    bitstr_t bit_decl(minute, MINUTE_COUNT);
+    bitstr_t bit_decl(hour, HOUR_COUNT);
+    bitstr_t bit_decl(dom, DOM_COUNT);
+    bitstr_t bit_decl(month, MONTH_COUNT);
+    bitstr_t bit_decl(dow, DOW_COUNT);
+    int flags;
 #define	DOM_STAR	0x01
 #define	DOW_STAR	0x02
 #define	WHEN_REBOOT	0x04
@@ -174,37 +174,37 @@ typedef	struct _entry {
 #define DOM_LAST	0x20
 } entry;
 
-			/* the crontab database will be a list of the
+/* the crontab database will be a list of the
 			 * following structure, one element per user
 			 * plus one for the system.
 			 *
 			 * These are the crontabs.
 			 */
 
-typedef	struct _user {
-	struct _user	*next, *prev;	/* links */
-	char		*name;
-	time_t		mtime;		/* last modtime of crontab */
-	entry		*crontab;	/* this person's crontab */
+typedef struct _user {
+    struct _user *next, *prev; /* links */
+    char* name;
+    time_t mtime;   /* last modtime of crontab */
+    entry* crontab; /* this person's crontab */
 #ifdef WITH_SELINUX
-        security_context_t scontext;    /* SELinux security context */
+    security_context_t scontext; /* SELinux security context */
 #endif
 } user;
 
-typedef	struct _cron_db {
-	user		*head, *tail;	/* links */
-	time_t		user_mtime;     /* last modtime on spooldir */
-	time_t		sys_mtime;      /* last modtime on system crontab */
+typedef struct _cron_db {
+    user *head, *tail; /* links */
+    time_t user_mtime; /* last modtime on spooldir */
+    time_t sys_mtime;  /* last modtime on system crontab */
 #ifdef DEBIAN
-	time_t		sysd_mtime;     /* last modtime on system crondir */
+    time_t sysd_mtime; /* last modtime on system crondir */
 #endif
 } cron_db;
 
 typedef struct _orphan {
-	struct _orphan  *next;          /* link */
-	char            *uname;
-	char            *fname;
-	char            *tabname;
+    struct _orphan* next; /* link */
+    char* uname;
+    char* fname;
+    char* tabname;
 } orphan;
 
 /*
@@ -213,85 +213,96 @@ typedef struct _orphan {
 #define MAX_FILE_BUFFER_LENGTH 1000
 
 typedef struct _file_buffer {
-	char 		data[MAX_FILE_BUFFER_LENGTH];
-	int			length;
-	int			pointer;
-	char		unget_data[MAX_FILE_BUFFER_LENGTH];
-	int			unget_count;
+    char data[MAX_FILE_BUFFER_LENGTH];
+    int length;
+    int pointer;
+    char unget_data[MAX_FILE_BUFFER_LENGTH];
+    int unget_count;
 } file_buffer;
 
-void	unget_char(int, FILE *),
-		free_entry(entry *),
-		skip_comments(FILE *);
+void unget_char(int, FILE*), free_entry(entry*), skip_comments(FILE*);
 
-int		get_char(FILE *),
-		get_string(char *, int, FILE *, char *);
+int get_char(FILE*), get_string(char*, int, FILE*, char*);
 
-entry * parse_cron_entry(char *);
+entry* parse_cron_entry(char*);
 
-				/* in the C tradition, we only create
+/* in the C tradition, we only create
 				 * variables for the main program, just
 				 * extern them elsewhere.
 				 */
 
 #ifdef MAIN_PROGRAM
-# if !defined(LINT) && !defined(lint)
-char	*copyright[] = {
-		"@(#) Copyright 1988,1989,1990,1993,1994 by Paul Vixie",
-		"@(#) All rights reserved"
-	};
-# endif
+#if !defined(LINT) && !defined(lint)
+char* copyright[] = {
+    "@(#) Copyright 1988,1989,1990,1993,1994 by Paul Vixie",
+    "@(#) All rights reserved"
+};
+#endif
 
-char	*MonthNames[] = {
-		"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-		"Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-		NULL
-	};
+char* MonthNames[] = {
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+    NULL
+};
 
-char	*DowNames[] = {
-		"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
-		NULL
-	};
+char* DowNames[] = {
+    "Sun",
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat",
+    "Sun",
+    NULL
+};
 
-char	*ecodes[] = {
-		"no error",
-		"bad minute",
-		"bad hour",
-		"bad day-of-month",
-		"bad month",
-		"bad day-of-week",
-		"bad command",
-		"bad time specifier",
-		"bad username",
-		"command too long",
-		NULL
-	};
+char* ecodes[] = {
+    "no error",
+    "bad minute",
+    "bad hour",
+    "bad day-of-month",
+    "bad month",
+    "bad day-of-week",
+    "bad command",
+    "bad time specifier",
+    "bad username",
+    "command too long",
+    NULL
+};
 
 
-char	*ProgramName;
-int	LineNumber;
-time_t	StartTime;
+char* ProgramName;
+THR_LOCAL int LineNumber;
+time_t StartTime;
 time_min virtualTime;
 time_min clockTime;
 
-# if DEBUGGING
-int	DebugFlags;
-char	*DebugFlagNames[] = {	/* sync with #defines */
-		"ext", "sch", "proc", "pars", "load", "misc", "test", "bit",
-		NULL		/* NULL must be last element */
-	};
-# endif /* DEBUGGING */
-#else /*MAIN_PROGRAM*/
-extern	char	*copyright[],
-		*MonthNames[],
-		*DowNames[],
-		*ProgramName;
-extern	int	LineNumber;
-extern	time_t	StartTime;
-extern  time_min virtualTime;
-extern  time_min clockTime;
-# if DEBUGGING
-extern	int	DebugFlags;
-extern	char	*DebugFlagNames[];
-# endif /* DEBUGGING */
+#if DEBUGGING
+int DebugFlags;
+char* DebugFlagNames[] = {
+    /* sync with #defines */
+    "ext", "sch", "proc", "pars", "load", "misc", "test", "bit", NULL /* NULL must be last element */
+};
+#endif /* DEBUGGING */
+#else  /*MAIN_PROGRAM*/
+extern char *copyright[], *MonthNames[], *DowNames[], *ProgramName;
+extern THR_LOCAL int LineNumber;
+extern time_t StartTime;
+extern time_min virtualTime;
+extern time_min clockTime;
+#if DEBUGGING
+extern int DebugFlags;
+extern char* DebugFlagNames[];
+#endif /* DEBUGGING */
 #endif /*MAIN_PROGRAM*/

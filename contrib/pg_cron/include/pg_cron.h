@@ -14,6 +14,6 @@
 
 /* global settings */
 extern char *CronTableDatabaseName;
-extern bool LaunchActiveJobs;
+extern THR_LOCAL bool LaunchActiveJobs;
 
 #endif

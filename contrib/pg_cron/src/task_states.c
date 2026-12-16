@@ -27,11 +27,11 @@ static HTAB * CreateCronTaskHash(void);
 static CronTask * GetCronTask(int64 jobId);
 
 /* global variables */
-static MemoryContext CronTaskContext = NULL;
-static HTAB *CronTaskHash = NULL;
+static THR_LOCAL MemoryContext CronTaskContext = NULL;
+static THR_LOCAL HTAB *CronTaskHash = NULL;
 
 /* settings */
-bool LaunchActiveJobs = true;
+THR_LOCAL bool LaunchActiveJobs = true;
 
 
 /*
@@ -91,7 +91,7 @@ RefreshTaskHash(void)
 	hash_seq_init(&status, CronTaskHash);
 
 	/* mark all tasks as inactive */
-	while ((task = hash_seq_search(&status)) != NULL)
+	while ((task = (CronTask *) hash_seq_search(&status)) != NULL)
 	{
 		task->isActive = false;
 	}
@@ -122,7 +122,7 @@ GetCronTask(int64 jobId)
 	int64 hashKey = jobId;
 	bool isPresent = false;
 
-	task = hash_search(CronTaskHash, &hashKey, HASH_ENTER, &isPresent);
+	task = (CronTask *) hash_search(CronTaskHash, &hashKey, HASH_ENTER, &isPresent);
 	if (!isPresent)
 	{
 		InitializeCronTask(task, jobId);
@@ -150,10 +150,11 @@ InitializeCronTask(CronTask *task, int64 jobId)
 	task->state = CRON_TASK_WAITING;
 	task->pendingRunCount = 0;
 	task->connection = NULL;
-	task->pollingStatus = 0;
+	task->pollingStatus = (PostgresPollingStatusType) 0;
 	task->startDeadline = 0;
 	task->isSocketReady = false;
-	task->isActive = true;
+	/* Do not reactivate a completed/cancelled task while globally paused. */
+	task->isActive = LaunchActiveJobs;
 	task->errorMessage = NULL;
 	task->freeErrorMessage = false;
 }
@@ -170,9 +171,11 @@ CurrentTaskList(void)
 	CronTask *task = NULL;
 	HASH_SEQ_STATUS status;
 
+	if (CronTaskHash == NULL) return NIL;
+
 	hash_seq_init(&status, CronTaskHash);
 
-	while ((task = hash_seq_search(&status)) != NULL)
+	while ((task = (CronTask *) hash_seq_search(&status)) != NULL)
 	{
 		taskList = lappend(taskList, task);
 	}
