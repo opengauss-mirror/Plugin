@@ -88,15 +88,39 @@ typedef uint32_t khint_t;
 typedef khint_t khiter_t;
 
 #define __ac_HASH_PRIME_SIZE 32
-static const uint32_t __ac_prime_list[__ac_HASH_PRIME_SIZE] =
-{
-  0ul,          3ul,          11ul,         23ul,         53ul,
-  97ul,         193ul,        389ul,        769ul,        1543ul,
-  3079ul,       6151ul,       12289ul,      24593ul,      49157ul,
-  98317ul,      196613ul,     393241ul,     786433ul,     1572869ul,
-  3145739ul,    6291469ul,    12582917ul,   25165843ul,   50331653ul,
-  100663319ul,  201326611ul,  402653189ul,  805306457ul,  1610612741ul,
-  3221225473ul, 4294967291ul
+static const uint32_t __ac_prime_list[__ac_HASH_PRIME_SIZE] = {
+    0ul,
+    3ul,
+    11ul,
+    23ul,
+    53ul,
+    97ul,
+    193ul,
+    389ul,
+    769ul,
+    1543ul,
+    3079ul,
+    6151ul,
+    12289ul,
+    24593ul,
+    49157ul,
+    98317ul,
+    196613ul,
+    393241ul,
+    786433ul,
+    1572869ul,
+    3145739ul,
+    6291469ul,
+    12582917ul,
+    25165843ul,
+    50331653ul,
+    100663319ul,
+    201326611ul,
+    402653189ul,
+    805306457ul,
+    1610612741ul,
+    3221225473ul,
+    4294967291ul
 };
 
 #define __ac_isempty(flag, i) ((flag[i>>4]>>((i&0xfU)<<1))&2)
@@ -117,7 +141,7 @@ static const double __ac_HASH_UPPER = 0.77;
 		khval_t *vals;													\
 	} kh_##name##_t;													\
 	static inline kh_##name##_t *kh_init_##name() {						\
-		return (kh_##name##_t*)calloc(1,sizeof(kh_##name##_t));		\
+		return (kh_##name##_t*)calloc(1, sizeof(kh_##name##_t)); \
 	}																	\
 	static inline void kh_destroy_##name(kh_##name##_t *h)				\
 	{																	\
@@ -125,7 +149,6 @@ static const double __ac_HASH_UPPER = 0.77;
 			free(h->keys);                                              \
             free(h->flags);								                \
 			free(h->vals);												\
-			/*free(h);*/													\
 		}																\
 	}																	\
 	static inline void kh_clear_##name(kh_##name##_t *h)				\
@@ -261,11 +284,13 @@ static const double __ac_HASH_UPPER = 0.77;
 #define kh_int_hash_equal(a, b) (a == b)
 #define kh_int64_hash_func(key) (uint32_t)((key)>>33^(key)^(key)<<11)
 #define kh_int64_hash_equal(a, b) (a == b)
-static inline khint_t __ac_X31_hash_string(const char *s)
+static inline khint_t __ac_X31_hash_string(const char* s)
 {
-	khint_t h = *s;
-	if (h) for (++s ; *s; ++s) h = (h << 5) - h + *s;
-	return h;
+    khint_t h = *s;
+    if (h)
+        for (++s; *s; ++s)
+            h = (h << 5) - h + *s;
+    return h;
 }
 #define kh_str_hash_func(key) __ac_X31_hash_string(key)
 #define kh_str_hash_equal(a, b) (strcmp(a, b) == 0)
@@ -307,7 +332,7 @@ static inline khint_t __ac_X31_hash_string(const char *s)
 #define KHASH_MAP_INIT_INT64(name, khval_t)								\
 	KHASH_INIT(name, uint64_t, khval_t, 1, kh_int64_hash_func, kh_int64_hash_equal)
 
-typedef const char *kh_cstr_t;
+typedef const char* kh_cstr_t;
 #define KHASH_SET_INIT_STR(name)										\
 	KHASH_INIT(name, kh_cstr_t, char, 0, kh_str_hash_func, kh_str_hash_equal)
 

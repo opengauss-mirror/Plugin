@@ -8,12 +8,11 @@
 #ifndef HASH
 #define HASH
 
-//#include <postgres.h>
 #include "khash.h"
 
 // pointer hash
 
-KHASH_MAP_INIT_STR(ptr, void *);
+KHASH_MAP_INIT_STR(ptr, void*);
 
 /*
  * Hash type.
@@ -89,19 +88,14 @@ typedef khash_t(ptr) hash_t;
 
 // protos
 
-void
-hash_set(hash_t *self, char *key, void *val);
+void hash_set(hash_t* self, char* key, void* val);
 
-void *
-hash_get(hash_t *self, char *key);
+void* hash_get(hash_t* self, char* key);
 
-int
-hash_has(hash_t *self, char *key);
+int hash_has(hash_t* self, char* key);
 
-void
-hash_del(hash_t *self, char *key);
+void hash_del(hash_t* self, char* key);
 
-void
-hash_clear(hash_t *self);
+void hash_clear(hash_t* self);
 
 #endif /* HASH */

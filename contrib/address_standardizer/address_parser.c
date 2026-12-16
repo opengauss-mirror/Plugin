@@ -20,7 +20,7 @@
 #define DBG(format, arg...) do { ; } while (0)
 #endif
 
-Datum parse_address(PG_FUNCTION_ARGS);
+extern "C" Datum parse_address(PG_FUNCTION_ARGS);
 
 PG_FUNCTION_INFO_V1(parse_address);
 

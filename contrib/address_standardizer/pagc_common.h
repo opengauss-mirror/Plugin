@@ -8,11 +8,18 @@ This file is part of PAGC.
 
 Copyright (c) 2010 Walter Bruce Sinclair
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
@@ -31,12 +38,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 /* -- 2006-04-25 : structure added to index arc endpoints -- */
 typedef struct pagc_point {
-   double X ;
-   double Y ;
-} PAGC_POINT ;
+    double X;
+    double Y;
+} PAGC_POINT;
 
 
-typedef int SYMB ;
+typedef int SYMB;
 
 
 #define ERR_FAIL -2
@@ -103,16 +110,16 @@ response format types :
 
 #define BACK_SLASH 0x5c
 #define FORE_SLASH '/'
-#define IS_DOT(CH) ( CH == '.' )
-#define IS_DIR_SEP(CH) ( CH == global_path_separator )
-#define IS_COLON(CH) ( CH == ':' )
+#define IS_DOT(CH) (CH == '.')
+#define IS_DIR_SEP(CH) (CH == global_path_separator)
+#define IS_COLON(CH) (CH == ':')
 #define NOT_PATH_DELIMITOR(CH) \
    ( CH != global_path_separator ) && \
-   ( !IS_COLON(CH) )
+   (!IS_COLON(CH))
 #define IS_PATH_DELIMITOR(CH) \
    ( IS_DIR_SEP(CH) || \
-   IS_COLON(CH) )
-#define COMMA_APPEND_WITH_LEN( D , S , L ) \
-   char_append( "," , D , S , L )
+   IS_COLON(CH))
+#define COMMA_APPEND_WITH_LEN(D, S, L) \
+   char_append(",", D, S, L)
 
 #endif

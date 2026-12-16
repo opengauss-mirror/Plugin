@@ -6,15 +6,15 @@
 #include "miscadmin.h"
 #include "utils/memutils.h"
 #include "executor/spi.h"
-#include "access/hash.h"
-#include "utils/hsearch.h"
 #include "funcapi.h"
 #include "catalog/pg_type.h"
 
 /* standardizer headers */
 #undef DEBUG
 //#define DEBUG 1
-#include "../../postgis_config.h"
+#include <new>
+#include <cerrno>
+#include <climits>
 #include "pagc_api.h"
 #include "pagc_std_api.h"
 #include "std_pg_hash.h"
@@ -35,12 +35,9 @@
 #endif
 
 #define MAX_RULE_LENGTH 128
-#define TUPLIMIT 1000
 
 #define STD_CACHE_ITEMS 4
-#define STD_BACKEND_HASH_SIZE 16
 
-static HTAB* StdHash = NULL;
 
 
 typedef struct
@@ -61,13 +58,6 @@ typedef struct
 }
 StdPortalCache;
 
-typedef struct
-{
-    MemoryContext context;
-    STANDARDIZER *std;
-}
-StdHashEntry;
-
 typedef struct lex_columns
 {
     int seq;
@@ -81,14 +71,6 @@ typedef struct rules_columns
     int rule;
 } rules_columns_t;
 
-
-
-/* Memory context hash table function prototypes */
-uint32 mcxt_ptr_hash_std(const void *key, Size keysize);
-static void CreateStdHash(void);
-static void AddStdHashEntry(MemoryContext mcxt, STANDARDIZER *std);
-static StdHashEntry *GetStdHashEntry(MemoryContext mcxt);
-static void DeleteStdHashEntry(MemoryContext mcxt);
 
 
 static bool IsInStdPortalCache(StdPortalCache *STDCache,  char *lextab, char *gaztab, char *rultab);
@@ -111,104 +93,13 @@ static int load_rules(RULES *rules, char *tabname);
 
 
 
+/* No process-global cache: the callback owns exactly this portal's standardizer.
+ * An alias of an empty shared_ptr has no control block for a context to leak. */
 static void
-StdCacheDelete(void *ptr)
+StdCacheDelete(std::shared_ptr<void> ptr)
 {
-	MemoryContext context = (MemoryContext)ptr;
-    StdHashEntry *she;
-
-    DBG("Enter: StdCacheDelete");
-    /* lookup the hash entry in the global hash table
-       so we can free it */
-    she = GetStdHashEntry(context);
-
-    if (!she)
-        elog(ERROR, "StdCacheDelete: Trying to delete non-existant hash entry object with MemoryContext key (%p)", (void *)context);
-
-    DBG("deleting std object (%p) with MemoryContext key (%p)", she->std, context);
-
-    if (she->std)
-        std_free(she->std);
-
-    DeleteStdHashEntry(context);
+    std_free(static_cast<STANDARDIZER *>(ptr.get()));
 }
-
-uint32
-mcxt_ptr_hash_std(const void *key, Size keysize)
-{
-    uint32 hashval;
-    hashval = DatumGetUInt32(hash_any(key, keysize));
-    return hashval;
-}
-
-
-static void
-CreateStdHash(void)
-{
-    HASHCTL ctl;
-
-    ctl.keysize = sizeof(MemoryContext);
-    ctl.entrysize = sizeof(StdHashEntry);
-    ctl.hash = mcxt_ptr_hash_std;
-
-    StdHash = hash_create("PAGC Address Standardizer Backend MemoryContext Hash", STD_BACKEND_HASH_SIZE, &ctl, (HASH_ELEM | HASH_FUNCTION));
-    DBG("CreateStdHash: created StdHash (%p)", StdHash);
-}
-
-
-static void
-AddStdHashEntry(MemoryContext mcxt, STANDARDIZER *std)
-{
-    bool found;
-    void **key;
-    StdHashEntry *he;
-
-    DBG("Enter: AddStdHashEntry(mcxt=%p, std=%p)", mcxt, std);
-    /* The hash key is the MemoryContext pointer */
-    key = (void *)&mcxt;
-
-    he = (StdHashEntry *) hash_search(StdHash, key, HASH_ENTER, &found);
-    DBG("AddStdHashEntry: he=%p, found=%d", he, found);
-    if (!found) {
-        DBG("&he->context=%p", &he->context);
-        he->context = mcxt;
-        DBG("&he->std=%p", &he->std);
-        he->std = std;
-        DBG("Leaving AddStdHashEntry");
-    }
-    else {
-        elog(ERROR, "AddStdHashEntry: This memory context is already in use! (%p)", (void *)mcxt);
-    }
-}
-
-static StdHashEntry *
-GetStdHashEntry(MemoryContext mcxt)
-{
-    void **key;
-    StdHashEntry *he;
-
-    DBG("Enter: GetStdHashEntry");
-    key = (void *)&mcxt;
-    he = (StdHashEntry *) hash_search(StdHash, key, HASH_FIND, NULL);
-    return he;
-}
-
-
-static void
-DeleteStdHashEntry(MemoryContext mcxt)
-{
-    void **key;
-    StdHashEntry *he;
-
-    DBG("Enter: DeleteStdHashEntry");
-    key = (void *)&mcxt;
-    he = (StdHashEntry *) hash_search(StdHash, key, HASH_REMOVE, NULL);
-    if (!he)
-        elog(ERROR, "DeleteStdHashEntry: There was an error removing the STD object from this MemoryContext (%p)", (void *)mcxt);
-
-    he->std = NULL;
-}
-
 
 /* public api */
 bool
@@ -327,25 +218,10 @@ AddToStdPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *
 	/* PgSQL comments suggest allocating callback in the context */
 	/* being managed, so that the callback object gets cleaned along with */
 	/* the context */
-	callback = MemoryContextAlloc(STDMemoryContext, sizeof(MemoryContextCallback));
-	callback->arg = (void*)(STDMemoryContext);
-	callback->func = StdCacheDelete;
-	MemoryContextRegisterResetCallback(STDMemoryContext, callback);
-
-
-
-    /* Create the backend hash if it doesn't already exist */
-    DBG("Check if StdHash exists (%p)", StdHash);
-    if (!StdHash)
-        CreateStdHash();
-
-    /*
-     * Add the MemoryContext to the backend hash so we can
-     * clean up upon portal shutdown
-     */
-    DBG("Adding standardizer obj (%p) to hash table with MemoryContext key (%p)", std, STDMemoryContext);
-
-    AddStdHashEntry(STDMemoryContext, std);
+    callback = new (MemoryContextAlloc(STDMemoryContext, sizeof(MemoryContextCallback))) MemoryContextCallback();
+    callback->arg = std::shared_ptr<void>(std::shared_ptr<void>(), std);
+    callback->func = StdCacheDelete;
+    MemoryContextRegisterResetCallback(STDMemoryContext, callback);
 
     /* change memory contexts so the pstrdup are allocated in the
      * context of this cache item. They will be freed when the
@@ -388,7 +264,7 @@ GetStdPortalCache(FunctionCallInfo fcinfo)
         MemoryContext old_context;
 
         old_context = MemoryContextSwitchTo(fcinfo->flinfo->fn_mcxt);
-        STDCache = palloc(sizeof(StdPortalCache));
+        STDCache = (StdPortalCache *) palloc(sizeof(StdPortalCache));
         MemoryContextSwitchTo(old_context);
 
         if (STDCache) {
@@ -412,7 +288,7 @@ GetStdPortalCache(FunctionCallInfo fcinfo)
     }
     else {
         /* Use the existing cache */
-        STDCache = fcinfo->flinfo->fn_extra;
+        STDCache = (StdPortalCache *) fcinfo->flinfo->fn_extra;
     }
 
     return STDCache;
@@ -423,7 +299,7 @@ STANDARDIZER *
 GetStdUsingFCInfo(FunctionCallInfo fcinfo, char *lextab, char *gaztab, char *rultab)
 {
     STANDARDIZER *std;
-    StdCache *std_cache = NULL;
+    StdCache std_cache = NULL;
 
     DBG("GetStdUsingFCInfo: calling GetStdCache(fcinfo)");
     std_cache = GetStdCache(fcinfo);
@@ -446,81 +322,55 @@ GetStdUsingFCInfo(FunctionCallInfo fcinfo, char *lextab, char *gaztab, char *rul
 static STANDARDIZER *
 CreateStd(char *lextab, char *gaztab, char *rultab)
 {
-    STANDARDIZER        *std;
-    LEXICON             *lex;
-    LEXICON             *gaz;
-    RULES               *rules;
-    int                  err;
-    int                  SPIcode;
+    STANDARDIZER *volatile std = NULL;
+    LEXICON *volatile lex = NULL;
+    LEXICON *volatile gaz = NULL;
+    RULES *volatile rules = NULL;
 
-    DBG("Enter: CreateStd");
-    SPIcode = SPI_connect();
-    if (SPIcode != SPI_OK_CONNECT) {
+    if (SPI_connect() != SPI_OK_CONNECT)
         elog(ERROR, "CreateStd: couldn't open a connection to SPI");
-    }
 
-    std = std_init();
-    if (!std)
-        elog(ERROR, "CreateStd: could not allocate memory (std)");
-
-    lex = lex_init(std->err_p);
-    if (!lex) {
-        std_free(std);
+    /* SPI errors (missing tables, denied access, bad columns) must not leak
+     * the PAGC allocations, which use malloc rather than memory contexts. */
+    PG_TRY();
+    {
+        std = std_init();
+        if (!std)
+            elog(ERROR, "CreateStd: could not allocate memory (std)");
+        lex = lex_init(std->err_p);
+        if (!lex)
+            elog(ERROR, "CreateStd: could not allocate memory (lex)");
+        if (load_lex(lex, lextab) == -1)
+            elog(ERROR, "CreateStd: failed to load '%s' for lexicon", lextab);
+        gaz = lex_init(std->err_p);
+        if (!gaz)
+            elog(ERROR, "CreateStd: could not allocate memory (gaz)");
+        if (load_lex(gaz, gaztab) == -1)
+            elog(ERROR, "CreateStd: failed to load '%s' for gazeteer", gaztab);
+        rules = rules_init(std->err_p);
+        if (!rules)
+            elog(ERROR, "CreateStd: could not allocate memory (rules)");
+        if (load_rules(rules, rultab) == -1)
+            elog(ERROR, "CreateStd: failed to load '%s' for rules", rultab);
+        std_use_lex(std, lex);
+        lex = NULL;
+        std_use_gaz(std, gaz);
+        gaz = NULL;
+        std_use_rules(std, rules);
+        rules = NULL;
+        if (std_ready_standardizer(std))
+            elog(ERROR, "CreateStd: could not initialize address standardizer");
         SPI_finish();
-        elog(ERROR, "CreateStd: could not allocate memory (lex)");
     }
-
-    err = load_lex(lex, lextab);
-    if (err == -1) {
-        lex_free(lex);
+    PG_CATCH();
+    {
+        if (rules) rules_free(rules);
+        if (gaz) lex_free(gaz);
+        if (lex) lex_free(lex);
         std_free(std);
-        SPI_finish();
-        elog(ERROR, "CreateStd: failed to load '%s' for lexicon", lextab);
+        PG_RE_THROW();
     }
-
-    gaz = lex_init(std->err_p);
-    if (!gaz) {
-        lex_free(lex);
-        std_free(std);
-        SPI_finish();
-        elog(ERROR, "CreateStd: could not allocate memory (gaz)");
-    }
-
-    err = load_lex(gaz, gaztab);
-    if (err == -1) {
-        lex_free(gaz);
-        lex_free(lex);
-        std_free(std);
-        SPI_finish();
-        elog(ERROR, "CreateStd: failed to load '%s' for gazeteer", gaztab);
-    }
-
-    rules = rules_init(std->err_p);
-    if (!rules) {
-        lex_free(gaz);
-        lex_free(lex);
-        std_free(std);
-        SPI_finish();
-        elog(ERROR, "CreateStd: could not allocate memory (rules)");
-    }
-
-    err = load_rules(rules, rultab);
-    if (err == -1) {
-        rules_free(rules);
-        lex_free(gaz);
-        lex_free(lex);
-        std_free(std);
-        SPI_finish();
-        elog(ERROR, "CreateStd: failed to load '%s' for rules", rultab);
-    }
-
-    std_use_lex(std, lex);
-    std_use_gaz(std, gaz);
-    std_use_rules(std, rules);
-    std_ready_standardizer(std);
-
-    SPI_finish();
-
+    PG_END_TRY();
     return std;
 }
 
@@ -528,20 +378,33 @@ CreateStd(char *lextab, char *gaztab, char *rultab)
 static int parse_rule(char *buf, int *rule)
 {
     int nr = 0;
-    int *r = rule;
     char *p = buf;
     char *q;
-
-
+    if (!p) return -1;
     while (1) {
-        *r = strtol( p, &q, 10 );
+        errno = 0;
+        long value = strtol(p, &q, 10);
         if (p == q) break;
+        if (nr >= MAX_RULE_LENGTH || errno == ERANGE || value < INT_MIN || value > INT_MAX)
+            return -1;
+        rule[nr++] = (int)value;
         p = q;
-        nr++;
-        r++;
-        if (nr > MAX_RULE_LENGTH) return -1;
     }
-
+    /* PAGC reads class/weight after both -1 separators without bounds checks. */
+    if (nr == 1 && rule[0] == FAIL) return nr;
+    int i = 0;
+    while (i < nr && rule[i] != FAIL) {
+        if (rule[i] < 0 || rule[i] >= (MAXINSYM)) return -1;
+        ++i;
+    }
+    if (i == 0 || i >= nr) return -1;
+    ++i;
+    while (i < nr && rule[i] != FAIL) {
+        if (rule[i] < 0 || rule[i] >= (MAXOUTSYM)) return -1;
+        ++i;
+    }
+    if (i + 3 != nr || rule[i+1] < 0 || rule[i+1] >= MAX_CL ||
+        rule[i+2] < 0 || rule[i+2] >= (NUMBER_OF_WEIGHTS)) return -1;
     return nr;
 }
 
@@ -605,9 +468,6 @@ static int tableNameOk(char *t)
 static int load_lex(LEXICON *lex, char *tab)
 {
     int ret;
-    SPIPlanPtr SPIplan;
-    Portal SPIportal;
-    bool moredata = TRUE;
 #ifdef DEBUG
     struct timeval t1, t2;
     double elapsed;
@@ -635,34 +495,17 @@ static int load_lex(LEXICON *lex, char *tab)
         elog(NOTICE, "load_lex: lex and gaz table names may only be alphanum and '.\"_' characters (%s)", tab);
         return -1;
     }
-    sql = SPI_palloc(strlen(tab)+65);
+    sql = (char *) SPI_palloc(strlen(tab)+65);
     strcpy(sql, "select seq, word, stdword, token from ");
     strcat(sql, tab);
     strcat(sql, " order by id ");
 
-    /* get the sql for the lexicon records and prepare the query */
-    SPIplan = SPI_prepare(sql, 0, NULL);
-    if (SPIplan == NULL) {
-        elog(NOTICE, "load_lex: couldn't create query plan for the lex data via SPI (%s)", sql);
+    /* Materialize the dictionary through SPI without retaining cursor portals
+     * or active scans past loading. There is no row-count limit. */
+    ret = SPI_execute(sql, true, 0);
+    if (ret != SPI_OK_SELECT)
         return -1;
-    }
-
-    /* get the sql for the lexicon records and prepare the query */
-    SPIplan = SPI_prepare(sql, 0, NULL);
-    if (SPIplan == NULL) {
-        elog(NOTICE, "load_lex: couldn't create query plan for the lexicon data via SPI");
-        return -1;
-    }
-
-    if ((SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true)) == NULL) {
-        elog(NOTICE, "load_lex: SPI_cursor_open('%s') returns NULL", sql);
-        return -1;
-    }
-
-    while (moredata == TRUE) {
-        //DBG("calling SPI_cursor_fetch");
-        SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
-
+    {
         if (SPI_tuptable == NULL) {
             elog(NOTICE, "load_lex: SPI_tuptable is NULL");
             return -1;
@@ -692,14 +535,14 @@ static int load_lex(LEXICON *lex, char *tab)
                 GET_TEXT_FROM_TUPLE(word,lex_columns.word);
                 GET_TEXT_FROM_TUPLE(stdword,lex_columns.stdword);
                 GET_INT_FROM_TUPLE(token,lex_columns.token,"load_lex: token contains a null value");
+                if (!word || !stdword)
+                    elog(ERROR, "load_lex: word and stdword must not be NULL");
                 lex_add_entry(lex, seq, word, stdword, token);
             }
             //DBG("calling SPI_freetuptable");
             SPI_freetuptable(tuptable);
             //DBG("back from SPI_freetuptable");
         }
-        else
-            moredata = FALSE;
 
     }
 
@@ -732,9 +575,6 @@ static int fetch_rules_columns(SPITupleTable *tuptable, rules_columns_t *rules_c
 static int load_rules(RULES *rules, char *tab)
 {
     int ret;
-    SPIPlanPtr SPIplan;
-    Portal SPIportal;
-    bool moredata = TRUE;
 #ifdef DEBUG
     struct timeval t1, t2;
     double elapsed;
@@ -761,27 +601,17 @@ static int load_rules(RULES *rules, char *tab)
         elog(NOTICE, "load_rules: rules table name may only be alphanum and '.\"_' characters (%s)", tab);
         return -1;
     }
-    sql = SPI_palloc(strlen(tab)+35);
+    sql = (char *) SPI_palloc(strlen(tab)+35);
     strcpy(sql, "select rule from ");
     strcat(sql, tab);
     strcat(sql, " order by id ");
 
-    /* get the sql for the lexicon records and prepare the query */
-    SPIplan = SPI_prepare(sql, 0, NULL);
-    if (SPIplan == NULL) {
-        elog(NOTICE, "load_rules: couldn't create query plan for the rule data via SPI (%s)", sql);
+    /* Materialize the dictionary through SPI without retaining cursor portals
+     * or active scans past loading. There is no row-count limit. */
+    ret = SPI_execute(sql, true, 0);
+    if (ret != SPI_OK_SELECT)
         return -1;
-    }
-
-    if ((SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true)) == NULL) {
-        elog(NOTICE, "load_rules: SPI_cursor_open('%s') returns NULL", sql);
-        return -1;
-    }
-
-    while (moredata == TRUE) {
-        //DBG("calling SPI_cursor_fetch");
-        SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
-
+    {
         if (SPI_tuptable == NULL) {
             elog(NOTICE, "load_rules: SPI_tuptable is NULL");
             return -1;
@@ -808,7 +638,7 @@ static int load_rules(RULES *rules, char *tab)
                 GET_TEXT_FROM_TUPLE(rule,rules_columns.rule);
                 nr = parse_rule(rule, rule_arr);
                 if (nr == -1) {
-                    elog(NOTICE, "load_roles: rule exceeds 128 terms");
+                    elog(NOTICE, "load_rules: invalid rule; expected input -1 output -1 class weight (at most 128 integers)");
                     return -1;
                 }
                 ret = rules_add_rule(rules, nr, rule_arr);
@@ -822,8 +652,6 @@ static int load_rules(RULES *rules, char *tab)
             SPI_freetuptable(tuptable);
             //DBG("back from SPI_freetuptable");
         }
-        else
-            moredata = FALSE;
 
         total_tuples += ntuples;
     }
