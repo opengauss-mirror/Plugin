@@ -102,7 +102,7 @@ extern "C" DLL_PUBLIC Datum date_year(PG_FUNCTION_ARGS);
 #endif
 
 /*****************************************************************************
- *	 Year4 
+ *	 Year4
  *****************************************************************************/
 
 /* year_in()
@@ -124,7 +124,7 @@ Datum year_in(PG_FUNCTION_ARGS)
                 errmsg("invalid input syntax for type double precision: \"%s\"", str_in)));
     }
 
-    /* 
+    /*
      * number equals 0, and string length is 4, the result is 0
      * number equals 0, string length is NOT 4, the result is 2000
      * '0000', '+000', '00.1', '-0.2', ' 000' -- 0
@@ -220,7 +220,7 @@ Datum yeartypmodin(PG_FUNCTION_ARGS)
 }
 
 /* determine display width */
-Datum year_scale(PG_FUNCTION_ARGS) 
+Datum year_scale(PG_FUNCTION_ARGS)
 {
     YearADT result = PG_GETARG_YEARADT(0);
     int32 typmod = PG_GETARG_INT32(1);
@@ -235,7 +235,7 @@ Datum year_scale(PG_FUNCTION_ARGS)
     PG_RETURN_YEARADT(result);
 }
 
-Datum yeartypmodout(PG_FUNCTION_ARGS) 
+Datum yeartypmodout(PG_FUNCTION_ARGS)
 {
     int32 typmod = PG_GETARG_INT32(0);
     char* ret = (char*)palloc(TYPMODOUT_LEN);
@@ -383,7 +383,7 @@ int year_cmp_internal(YearADT y1, YearADT y2)
 {
     if (IS_YEAR2(y1))
         YEAR_CONVERT(y1);
-    if (IS_YEAR2(y2)) 
+    if (IS_YEAR2(y2))
         YEAR_CONVERT(y2);
     return (y1 < y2) ? -1 : ((y1 > y2) ? 1 : 0);
 }
@@ -431,7 +431,7 @@ Datum year_pl_interval(YearADT year, const Interval* span)
     if (tm2timestamp(tm, fsec, NULL, &timestamp) != 0) {
        ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range")));
     }
- 
+
     timestamp = DirectFunctionCall2(timestamp_pl_interval, TimestampGetDatum(timestamp), PointerGetDatum(span));
     // timestamp -> tm
     if (timestamp2tm(timestamp, NULL, tm, &fsec, NULL, NULL) != 0) {
@@ -459,7 +459,7 @@ Datum year_mi(YearADT y1, YearADT y2)
 {
     if (IS_YEAR2(y1))
         YEAR_CONVERT(y1);
-    if (IS_YEAR2(y2)) 
+    if (IS_YEAR2(y2))
         YEAR_CONVERT(y2);
     Interval* result = NULL;
     result = (Interval*)palloc(sizeof(Interval));

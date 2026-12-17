@@ -155,7 +155,7 @@ Datum analyze_tables(PG_FUNCTION_ARGS)
 
     tupstore = tuplestore_begin_heap(true, false, u_sess->attr.attr_memory.work_mem);
     rsinfo->setResult = tupstore;
-    
+
     MemoryContextSwitchTo(oldcontext);
 
     for (int i = 0; i < elem_num; i++) {
@@ -163,7 +163,7 @@ Datum analyze_tables(PG_FUNCTION_ARGS)
         VacuumStmt vacstmt;
         RangeVar rangevar;
         StringInfoData str;
-        
+
         rc = memset_s(&vacstmt, sizeof(vacstmt), 0, sizeof(vacstmt));
         securec_check(rc, "", "");
         rc = memset_s(&rangevar, sizeof(rangevar), 0, sizeof(rangevar));

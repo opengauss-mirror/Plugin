@@ -445,28 +445,28 @@ static bool shareinput_mutator_xslice_1(Node *node, PlannerInfo *root, bool fPop
     PlannerGlobal *glob = root->glob;
     ApplyShareInputContext *ctxt = &glob->share;
     Plan *plan = (Plan *)node;
- 
+
     if (fPop) {
         if (IsA(plan, Motion))
             shareinput_popmot(ctxt);
         return false;
     }
- 
+
     if (IsA(plan, Motion)) {
         Motion *motion = (Motion *)plan;
- 
+
         shareinput_pushmot(ctxt, motion->motionID);
         return true;
     }
- 
+
     if (IsA(plan, ShareInputScan)) {
         ShareInputScan *sisc = (ShareInputScan *)plan;
         int motId = shareinput_peekmot(ctxt);
         Plan *shared = plan->lefttree;
         ApplyShareInputContextPerShare *share_info;
- 
+
         share_info = &ctxt->shared_inputs[sisc->share_id];
- 
+
         /* Remember information about the slice that this instance appears in. */
         if (shared) {
             ctxt->shared_inputs[sisc->share_id].producer_slice_id = motId;
@@ -486,13 +486,13 @@ static bool shareinput_mutator_xslice_1(Node *node, PlannerInfo *root, bool fPop
             }
         }
         share_info->participant_slices = bms_add_member(share_info->participant_slices, motId);
- 
+
         sisc->this_slice_id = motId;
     }
- 
+
     return true;
 }
- 
+
 /*
  * Second pass:
  * 1. Mark shareinput scans with multiple consumer slices as cross-slice.
@@ -503,31 +503,31 @@ static bool shareinput_mutator_xslice_2(Node *node, PlannerInfo *root, bool fPop
     PlannerGlobal *glob = root->glob;
     ApplyShareInputContext *ctxt = &glob->share;
     Plan *plan = (Plan *)node;
- 
+
     if (fPop) {
         if (IsA(plan, Motion))
             shareinput_popmot(ctxt);
         return false;
     }
- 
+
     if (IsA(plan, Motion)) {
         Motion *motion = (Motion *)plan;
- 
+
         shareinput_pushmot(ctxt, motion->motionID);
         return true;
     }
- 
+
     if (IsA(plan, ShareInputScan)) {
         ShareInputScan *sisc = (ShareInputScan *)plan;
         ApplyShareInputContextPerShare *pershare;
- 
+
         pershare = &ctxt->shared_inputs[sisc->share_id];
- 
+
         if (bms_num_members(pershare->participant_slices) > 1) {
             Assert(!sisc->cross_slice);
             sisc->cross_slice = true;
         }
- 
+
         sisc->producer_slice_id = pershare->producer_slice_id;
         sisc->nconsumers = bms_num_members(pershare->participant_slices) - 1;
     }
@@ -541,15 +541,15 @@ Plan *apply_shareinput_xslice(Plan *plan, PlannerInfo *root, PlanSlice *slices)
 {
     PlannerGlobal *glob = root->glob;
     ApplyShareInputContext *ctxt = &glob->share;
- 
+
     ctxt->motStack = NULL;
     ctxt->qdShares = NULL;
- 
+
     ctxt->shared_inputs =
         (ApplyShareInputContextPerShare *)palloc0(ctxt->shared_input_count * sizeof(ApplyShareInputContextPerShare));
     ctxt->slices = slices;
     shareinput_pushmot(ctxt, 0);
- 
+
     /*
      * Walk the tree.  See comment for each pass for what each pass will do.
      * The context is used to carry information from one pass to another, as
@@ -557,10 +557,10 @@ Plan *apply_shareinput_xslice(Plan *plan, PlannerInfo *root, PlanSlice *slices)
      */
 
     shareinput_walker(shareinput_mutator_xslice_1, (Node *)plan, root);
- 
+
     /* Now walk the tree again, and process all the consumers. */
     shareinput_walker(shareinput_mutator_xslice_2, (Node *)plan, root);
- 
+
     return plan;
 }
 
@@ -808,7 +808,7 @@ Plan* create_spq_local_gather(PlannerInfo* root, Plan* plan, Motion *motion)
     stream_node->smpDesc.producerDop = exec_by_multiple_dop(root, plan);
     stream_node->smpDesc.distriType = LOCAL_ROUNDROBIN;
     stream_node->distribute_keys = NIL;
- 
+
     /* Set plan struct parameter. */
     stream_plan = &stream_node->scan.plan;
     copy_plan_costsize(stream_plan, &motion->plan);
@@ -842,7 +842,7 @@ Plan* make_gather_Remote(PlannerInfo* root, Plan *lefttree, Motion *motion, Plan
     remote_query->sql_statement = NULL;
     remote_query->exec_nodes = (ExecNodes *)copyObject(ng_get_dest_execnodes(lefttree));
     remote_query->read_only = true;
-    
+
     remote_query->scan.plan.exec_nodes = remote_query->exec_nodes;
     remote_query->scan.plan.lefttree = lefttree;
     remote_query->scan.plan.exec_type = EXEC_ON_COORDS;
@@ -961,7 +961,7 @@ Plan *tran_motion_to_stream(PlannerInfo* root, SpqSliceContext *cxt, Plan *plan,
         return make_stream(root, subplan, motion, cxt->result);
     }
 }
-//TODO SPQ need fix: dops and multiple gather  
+//TODO SPQ need fix: dops and multiple gather
 Plan *replace_motion_stream_recurse(PlannerInfo *root, SpqSliceContext *cxt, Plan *plan, bool &top, bool fromdml)
 {
 
@@ -1003,7 +1003,7 @@ Plan *replace_motion_stream_recurse(PlannerInfo *root, SpqSliceContext *cxt, Pla
             Plan* initNode = (Plan*)lfirst(lc);
             lfirst(lc) = replace_motion_stream_recurse(root, cxt, initNode, top, fromdml);
         }
-    }  
+    }
 
     if (IsA(plan, Sequence)) {
         if (top == true) {
@@ -1015,7 +1015,7 @@ Plan *replace_motion_stream_recurse(PlannerInfo *root, SpqSliceContext *cxt, Pla
         Sequence* node = (Sequence*)plan;
         foreach(lc, node->subplans) {
             Plan* subplan = (Plan*)lfirst(lc);
-            lfirst(lc) = replace_motion_stream_recurse(root, cxt, subplan, top, fromdml); 
+            lfirst(lc) = replace_motion_stream_recurse(root, cxt, subplan, top, fromdml);
         }
     }
 
@@ -1025,7 +1025,7 @@ Plan *replace_motion_stream_recurse(PlannerInfo *root, SpqSliceContext *cxt, Pla
         if (plan->lefttree) {
             plan->lefttree = replace_motion_stream_recurse(root, cxt, plan->lefttree, top, fromdml);
             plan->dop = plan->lefttree->dop;
-        }   
+        }
         if (plan->righttree) {
             plan->righttree = replace_motion_stream_recurse(root, cxt, plan->righttree, top, fromdml);
         }
@@ -1042,7 +1042,7 @@ Plan *replace_motion_stream_recurse(PlannerInfo *root, SpqSliceContext *cxt, Pla
 }
 /*
 * TODO SPQ Init Remote info by guc, need fix gauss_cluster_map max len 64
-* 
+*
 */
 static void InitRemoteNodeDefinition(PlannedStmt* planstmt)
 {
@@ -1138,7 +1138,7 @@ void make_spq_remote_query(PlannerInfo *root, PlannedStmt *result, PlannerGlobal
     } else {
         result->planTree = replace_motion_dml(root, &sliceCxt, result->planTree, top);
         set_write_node_index(result);
-    }    
+    }
     // should fix all?
     //result->planTree = set_plan_references(root, result->planTree);
     int parent_node_id = INITIAL_PARENT_NODE_ID; /* beginning with INITIAL_PARENT_NODE_ID */

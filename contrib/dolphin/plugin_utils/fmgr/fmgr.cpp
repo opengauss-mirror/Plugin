@@ -637,7 +637,7 @@ static void fmgr_info_other_lang(Oid functionId, FmgrInfo* finfo, HeapTuple proc
      * RPCFencedUDF in RPCInitFencedUDFIfNeed, and return.
      */
     char* lname = get_language_name(language);
-    if ((language == JavalanguageId || strncmp(lname, "plpython", strlen("plpython")) == 0) 
+    if ((language == JavalanguageId || strncmp(lname, "plpython", strlen("plpython")) == 0)
                     && RPCInitFencedUDFIfNeed(functionId, finfo, procedureTuple)) {
         return;
     }
@@ -1370,7 +1370,7 @@ Datum DirectFunctionCall2Coll(PGFunction func, Oid collation, Datum arg1, Datum 
     fcinfo->args[0].isnull = false;
     fcinfo->args[1].isnull = false;
     fcinfo->can_ignore = can_ignore;
-	
+
     result = (*func)(fcinfo);
 
     /* Check for null result, since caller is clearly not expecting one */
@@ -1943,7 +1943,7 @@ Datum OidFunctionCall1Coll(Oid functionId, Oid collation, Datum arg1, bool can_i
     return result;
 }
 
-Datum OidFunctionCall2Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2, bool can_ignore) 
+Datum OidFunctionCall2Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2, bool can_ignore)
 {
     FmgrInfo flinfo;
     LOCAL_FCINFO(fcinfo, 2);
@@ -2745,7 +2745,7 @@ struct varlena* pg_detoast_datum(struct varlena* datum)
         ereport(ERROR, (errmodule(MOD_EXECUTOR), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("NULL input for detoast datum")));
     }
-	
+
     if (VARATT_IS_EXTENDED(datum)) {
         return heap_tuple_untoast_attr(datum);
     } else {

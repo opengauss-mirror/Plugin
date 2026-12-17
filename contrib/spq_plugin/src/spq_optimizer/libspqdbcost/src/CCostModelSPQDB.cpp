@@ -52,7 +52,7 @@ const CCostModelSPQDB::SCostMapping CCostModelSPQDB::m_rgcm[] = {
     {COperator::EopPhysicalTableShareScan, CostShareScan},
     /* SPQ: for shareindexscan */
     {COperator::EopPhysicalShareIndexScan, CostShareIndexScan},
-	
+
 
 	{COperator::EopPhysicalFilter, CostFilter},
 
@@ -2023,17 +2023,17 @@ CCost CCostModelSPQDB::CostShareScan(
     const SCostingInfo *pci)
 {
     SPQOS_ASSERT(NULL != pcmspqdb);
-    SPQOS_ASSERT(NULL != pci);    
+    SPQOS_ASSERT(NULL != pci);
     COperator *pop = exprhdl.Pop();
-    SPQOS_ASSERT(pop->Eopid() == COperator::EopPhysicalTableShareScan);    
+    SPQOS_ASSERT(pop->Eopid() == COperator::EopPhysicalTableShareScan);
     const CDouble dInitScan = pcmspqdb->GetCostModelParams()->PcpLookup(CCostModelParamsSPQDB::EcpInitScanFactor)->Get();
-    const CDouble dTableWidth = CPhysicalScan::PopConvert(pop)->PstatsBaseTable()->Width();    
+    const CDouble dTableWidth = CPhysicalScan::PopConvert(pop)->PstatsBaseTable()->Width();
     // Get total rows for each host to scan
     const CDouble dTableScanCostUnit = pcmspqdb->GetCostModelParams()->PcpLookup(CCostModelParamsSPQDB::EcpTableScanCostUnit)->Get();
-    SPQOS_ASSERT(0 < dTableScanCostUnit);    
+    SPQOS_ASSERT(0 < dTableScanCostUnit);
     // SPQ share scan factor
     const CDouble dTableShareScanFactor = pcmspqdb->GetCostModelParams()->PcpLookup(CCostModelParamsSPQDB::EcpSPQTableShareScanFactor)->Get();
-    SPQOS_ASSERT(0 < dTableShareScanFactor);    
+    SPQOS_ASSERT(0 < dTableShareScanFactor);
     return CCost(pci->NumRebinds() * dTableShareScanFactor *
                 (dInitScan + pci->Rows() * pcmspqdb->UlHosts() * dTableWidth * dTableScanCostUnit));
 }
@@ -2200,7 +2200,7 @@ CCost CCostModelSPQDB::CostShareIndexScan(CMemoryPool *,  // mp
             ->PcpLookup(CCostModelParamsSPQDB::EcpIndexScanTupRandomFactor)
             ->Get();
 
-    const CDouble dShareIndexScanFactor = 
+    const CDouble dShareIndexScanFactor =
         pcmspqdb->GetCostModelParams()
             ->PcpLookup(CCostModelParamsSPQDB::EcpSPQShareIndexScanFactor)
             ->Get();

@@ -989,7 +989,7 @@ CTranslatorUtils::GetColumnAttnosForGroupBy(
 	SPQOS_ASSERT(NULL != group_clause_list);
 	SPQOS_ASSERT(0 < spqdb::ListLength(group_clause_list));
 	SPQOS_ASSERT(NULL != group_col_pos);
- 
+
 	Node *node = (Node *) LInitial(group_clause_list);
 	if (NULL == node || IsA(node, SortGroupClause))
 	{
@@ -1000,13 +1000,13 @@ CTranslatorUtils::GetColumnAttnosForGroupBy(
 		col_attnos_arr->Append(col_attnos);
 		return col_attnos_arr;
 	}
- 
+
 	/*if (!IsA(node, GroupingClause))
 	{
 		SPQOS_RAISE(spqdxl::ExmaDXL, spqdxl::ExmiQuery2DXLUnsupportedFeature,
 				   SPQOS_WSZ_LIT("Group by clause"));
 	}*/
- 
+
 	const ULONG num_group_clauses = spqdb::ListLength(group_clause_list);
 	SPQOS_ASSERT(0 < num_group_clauses);
 	if (1 < num_group_clauses)
@@ -1015,27 +1015,27 @@ CTranslatorUtils::GetColumnAttnosForGroupBy(
 		SPQOS_RAISE(spqdxl::ExmaDXL, spqdxl::ExmiQuery2DXLUnsupportedFeature,
 				   SPQOS_WSZ_LIT("Multiple grouping sets specifications"));
 	}
- 
+
 	/*GroupingClause *grouping_clause = (GroupingClause *) node;
 	if (GROUPINGTYPE_ROLLUP == grouping_clause->groupType)
 	{
 		return CreateGroupingSetsForRollup(mp, grouping_clause, num_cols,
 										   group_col_pos, group_cols);
 	}
- 
+
 	if (GROUPINGTYPE_CUBE == grouping_clause->groupType)
 	{
 		SPQOS_RAISE(spqdxl::ExmaDXL, spqdxl::ExmiQuery2DXLUnsupportedFeature,
 				   SPQOS_WSZ_LIT("Cube"));
 	}*/
- 
+
 	CBitSetArray *col_attnos_arr = SPQOS_NEW(mp) CBitSetArray(mp);
- 
+
 	//ListCell *grouping_set = NULL;
 	/*ForEach(grouping_set, grouping_clause->groupsets)
 	{
 		Node *grouping_set_node = (Node *) lfirst(grouping_set);
- 
+
 		CBitSet *bset = NULL;
 		if (IsA(grouping_set_node, SortGroupClause))
 		{
@@ -1055,14 +1055,14 @@ CTranslatorUtils::GetColumnAttnosForGroupBy(
 		{
 			// grouping set contains a list of columns
 			SPQOS_ASSERT(IsA(grouping_set_node, List));
- 
+
 			List *grouping_set_list = (List *) grouping_set_node;
 			bset = CreateAttnoSetForGroupingSet(mp, grouping_set_list, num_cols,
 												group_col_pos, group_cols);
 		}
 		col_attnos_arr->Append(bset);
 	}*/
- 
+
 	return col_attnos_arr;
 }
 

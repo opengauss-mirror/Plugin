@@ -116,10 +116,10 @@ List* raw_parser(const char* str, List** query_string_locationlist)
 
     /* reset u_sess->parser_cxt.stmt_contains_operator_plus */
     resetOperatorPlusFlag();
-    
+
     /* reset u_sess->parser_cxt.hasPartitionComment */
     resetHasPartitionComment();
-    
+
     /* reset u_sess->parser_cxt.isTimeCapsule */
     resetIsTimeCapsuleFlag();
 
@@ -723,7 +723,7 @@ int base_yylex(YYSTYPE* lvalp, YYLTYPE* llocp, core_yyscan_t yyscanner)
             lookaheads[1].prev_hold_char_loc = cur_yylloc + cur_yyleng;
             lookaheads[1].prev_hold_char = scanbuf[cur_yylloc + cur_yyleng];
 
-            /* 
+            /*
              * get the second token after DECLARE. If it is cursor grammar, we are sure that this is a cursr stmt
              * in fact we don't have any token in lookaheads here for sure, cause MAX_LOOKAHEAD_LEN is 2.
              * but maybe someday MAX_LOOKAHEAD_LEN increase, so we still use GET_NEXT_TOKEN_WITHOUT_SET_CURYY
@@ -888,7 +888,7 @@ int base_yylex(YYSTYPE* lvalp, YYLTYPE* llocp, core_yyscan_t yyscanner)
                     break;
             }
             break;
-        
+
             case FULL:
             /*
              * FULL OUTER must be reduced to one token
@@ -1729,4 +1729,3 @@ bool semtc_is_token_in_ignore_keyword_list(int token, bool isPlpgsqlKeyword)
     }
     return false;
 }
-

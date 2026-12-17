@@ -47,4 +47,3 @@ Oid spq_default_distribution_opfamily_for_type(Oid typeoid)
 
         return tcache->hash_opf;
 }
-

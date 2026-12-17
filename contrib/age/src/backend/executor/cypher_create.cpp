@@ -624,4 +624,3 @@ static Datum create_vertex(cypher_create_custom_scan_state *css,
 
     return id;
 }
-

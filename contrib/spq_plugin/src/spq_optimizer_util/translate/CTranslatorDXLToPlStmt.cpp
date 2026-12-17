@@ -128,7 +128,7 @@ static void add_distribute_info(Plan* scanPlan, List* scanClauses, RangeTblEntry
     char relkind = get_rel_relkind(rte->relid);
     char locator_type = GetLocatorType(rte->relid);
     Distribution* distribution = ng_get_baserel_data_distribution(rte->relid, relkind);
- 
+
     if (is_sys_table(rte->relid) || RELKIND_IS_SEQUENCE(relkind)) {
         execNodes = ng_convert_to_exec_nodes(distribution, locator_type, RELATION_ACCESS_READ);
         scanPlan->exec_type = EXEC_ON_COORDS;
@@ -145,11 +145,11 @@ static void add_distribute_info(Plan* scanPlan, List* scanClauses, RangeTblEntry
             /* A hashed table may have filter quals, it's exec nodes are not equal to it's data nodes */
             execNodes = GetRelationNodesByQuals(
                     (void*)query, rte->relid, relIndex, (Node*)quals, RELATION_ACCESS_READ, NULL, false);
- 
+
             if (execNodes == NULL) {
                 elog(DEBUG1, "[add_distribute_info] execNodes is NULL. Oid [%u]", rte->relid);
                 Assert(rte->relid < FirstNormalObjectId || IS_PGXC_DATANODE);
- 
+
                 execNodes = makeNode(ExecNodes);
                 Distribution* distribution = ng_get_installation_group_distribution();
                 if (distribution->bms_data_nodeids == NULL) {
@@ -159,11 +159,11 @@ static void add_distribute_info(Plan* scanPlan, List* scanClauses, RangeTblEntry
                 ng_set_distribution(&execNodes->distribution, distribution);
                 execNodes->nodeList = ng_convert_to_nodeid_list(execNodes->distribution.bms_data_nodeids);
             }
- 
+
             if (!IsLocatorDistributedBySlice(execNodes->baselocatortype)) {
                 execNodes->baselocatortype = LOCATOR_TYPE_HASH;
             }
- 
+
             if (IS_PGXC_COORDINATOR && u_sess->pgxc_cxt.is_gc_fdw && u_sess->pgxc_cxt.gc_fdw_max_idx > 0) {
                 execNodes->nodeList = reassign_nodelist(rte, execNodes->nodeList);
             }
@@ -366,7 +366,7 @@ CTranslatorDXLToPlStmt::GetPlannedStmtFromDXL(const CDXLNode *dxlnode,
 	planned_stmt->nParamExec = spqdb::ListLength(paramList);
 	planned_stmt->slices = m_dxl_to_plstmt_context->GetSlices(&planned_stmt->numSlices);
 	planned_stmt->subplan_sliceIds = m_dxl_to_plstmt_context->GetSubplanSliceIdArray();
- 
+
 
 	/*SPQOS_ASSERT(plan->nMotionNodes >= 0);
 	if (0 == plan->nMotionNodes && !m_is_tgt_tbl_distributed)
@@ -2284,10 +2284,10 @@ CTranslatorDXLToPlStmt::TranslateDXLMotion(
 	// cleanup
 	child_contexts->Release();
 	m_dxl_to_plstmt_context->SetCurrentSlice(recvslice);
-	
+
 	plan->lefttree = child_plan;
 	//plan->nMotionNodes = child_plan->nMotionNodes + 1;
-	
+
 	// translate properties of the specific type of motion operator
 
 	switch (motion_dxlop->GetDXLOperator())
@@ -6050,10 +6050,10 @@ CTranslatorDXLToPlStmt::TranslateDXLBitmapIndexProbe(
 	BitmapIndexScan *bitmap_idx_scan;
 	// TODO SPQ undef DynamicBitmapIndexScan
 	//DynamicBitmapIndexScan *dyn_bitmap_idx_scan;
-	
+
 	/*if (IsA(bitmap_tbl_scan, DynamicBitmapHeapScan))
 	{
-		// It's a Dynamic Bitmap Index Scan 
+		// It's a Dynamic Bitmap Index Scan
 		dyn_bitmap_idx_scan = MakeNode(DynamicBitmapIndexScan);
 		dyn_bitmap_idx_scan->partIndex =
 			((DynamicBitmapHeapScan *) bitmap_tbl_scan)->partIndex;
@@ -6294,7 +6294,7 @@ CTranslatorDXLToPlStmt::TranslateDXLTblShareScan(
 /* SPQ: for shareindexscan */
 Plan *
 CTranslatorDXLToPlStmt::TranslateDXLShareIndexScan(
-    const CDXLNode *index_scan_dxlnode, 
+    const CDXLNode *index_scan_dxlnode,
     CDXLTranslateContext *output_context,
     CDXLTranslationContextArray *ctxt_translation_prev_siblings)
 {

@@ -360,7 +360,7 @@ static bool IsTupdescRemembered(TupleDesc tupdesc)
                     tupdesc->tdtypmod)));
         }
     }
-    
+
     return found;
 }
 
@@ -876,7 +876,7 @@ static bool ComparePgAttribute(Form_pg_attribute attr1, Form_pg_attribute attr2)
         return false;
     if (attr1->atthasdef != attr2->atthasdef)
         return false;
-    
+
     if (attr1->attisdropped != attr2->attisdropped)
         return false;
     if (attr1->attislocal != attr2->attislocal)

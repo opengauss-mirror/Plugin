@@ -14,7 +14,7 @@
  * -------------------------------------------------------------------------
  *
  * show_charset.cpp
- * SHOW {CHARACTER SET | CHARSET} [LIKE 'pattern' | WHERE expr] 
+ * SHOW {CHARACTER SET | CHARSET} [LIKE 'pattern' | WHERE expr]
  *
  * IDENTIFICATION
  *    contrib/dolphin/plugin_utils/adt/show/show_charset.cpp

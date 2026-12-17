@@ -34,7 +34,7 @@
 #include <math.h>
 #include <limits.h>
 #include <sys/time.h>
-#include <algorithm> 
+#include <algorithm>
 
 #include "utils/numeric.h"
 #include "access/hash.h"
@@ -576,10 +576,10 @@ Datum b_db_statement_start_timestamp(PG_FUNCTION_ARGS)
         result = (Timestamp)DirectFunctionCall1(timestamptz_timestamp, state_start_timestamp);
 
     } else {
-    
+
     /* get the pg_tm struct of b_db_timestamp based on 1970-01-01 00:00:00 UTC, at time zone 0. */
         Unixtimestamp2tm(timestamp_guc, tm, &fsec);
-        
+
         /* find the current session time zone offset. */
         tzp = -DetermineTimeZoneOffset(tm, session_timezone);
 
@@ -903,9 +903,9 @@ Datum input_timestamp_in(char* str, Oid typioparam, int32 typmod, bool can_ignor
                 PG_RETURN_TIMESTAMP(result);
             }
         }
-        
+
     }
-    
+
     if (TimestampTypeCheck(str, can_ignore, tm, result, fsec, dterr)){
         PG_RETURN_TIMESTAMP(GetCurrentTimestamp());
     }
@@ -1088,10 +1088,10 @@ int NumberTimestamp(char *str, pg_tm *tm, fsec_t *fsec)
     char *tcp = time_str;
     if (*cp == '.') {
         /* treat as a time part, ingore '.'
-         * example : 201010.121045 -> 2020-10-10 12:10:45 
+         * example : 201010.121045 -> 2020-10-10 12:10:45
          */
         ++cp;
-    } 
+    }
     /* two characters are grouped together and 3 = TIMESTAMP_YYMMDD_LEN / 2 */
     int cnt = 3;
     /* extract time field first: '101' -> '1001' */
@@ -1188,7 +1188,7 @@ static Timestamp int64_b_format_timestamp_internal(bool hasTz, int64 ts, fsec_t 
     if (ts_cnt != NULL) {
         *ts_cnt = cnt;
     }
-    
+
     if (cnt > TIMESTAMP_YYYYMMDDhhmmss_LEN) {
         ereport(level,
             (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range")));
@@ -1218,14 +1218,14 @@ static Timestamp int64_b_format_timestamp_internal(bool hasTz, int64 ts, fsec_t 
                 (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range")));
             *time_error_type = TIME_INCORRECT;
             return TIMESTAMP_ZERO;
-        }  
+        }
     } else {
         if (tm2timestamp(tm, fsec, NULL, &result) != 0) {
             ereport(level,
                 (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range")));
             *time_error_type = TIME_INCORRECT;
             return TIMESTAMP_ZERO;
-        }  
+        }
     }
     return result;
 }
@@ -2052,7 +2052,7 @@ Datum timestamptz_internal(PG_FUNCTION_ARGS, char* str, int time_cast_type, Time
 
             case DTK_INVALID:
                 ereport(ERROR,
-                    (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                    (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("date/time value \"%s\" is no longer supported", str)));
                 break;
 
@@ -2383,7 +2383,7 @@ Datum intervaltypmodin(PG_FUNCTION_ARGS)
 #ifdef DOLPHIN
     else if (n == 3) {
         typmod = INTERVAL_TYPMOD2((unsigned int)tl[1], (unsigned int)tl[2], (unsigned int)tl[0]);
-    } 
+    }
 #endif
     else {
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid INTERVAL type modifier")));
@@ -2599,7 +2599,7 @@ Datum interval_support(PG_FUNCTION_ARGS)
             if (noop)
                 ret = relabel_to_typmod(source, new_typmod);
         }
-    }   
+    }
 
     PG_RETURN_POINTER(ret);
 }
@@ -2697,7 +2697,7 @@ static void AdjustIntervalForTypmod(Interval* interval, int32 typmod)
             interval->time = 0;
         }
         /* YEAR TO MONTH */
-        else if (range == (INTERVAL_MASK(YEAR) | INTERVAL_MASK(MONTH)) 
+        else if (range == (INTERVAL_MASK(YEAR) | INTERVAL_MASK(MONTH))
 #ifdef DOLPHIN
             || range == (INTERVAL_MASK(YEAR) | INTERVAL_MASK(MONTH) | INTERVAL_MASK(INTERVAL_TO))
 #endif
@@ -2778,10 +2778,10 @@ static void AdjustIntervalForTypmod(Interval* interval, int32 typmod)
             /**
              * there are actually 2 kinds of precision:
              * 1) select '1'::interval(2) day, precision for interval->time, 16 bits data for this presicion, range 0 ~ 6
-             * 2) select '1 2 3 4'::interval day(2) to second(6), 
-             *    high 8 bits data for part1, low 8 bits data for part2, both range 0 ~ 6 
+             * 2) select '1 2 3 4'::interval day(2) to second(6),
+             *    high 8 bits data for part1, low 8 bits data for part2, both range 0 ~ 6
              * it may not match precision <= MAX_INTERVAL_PRECISION in somecase,
-             * so ignore the high 8 bits，as it's not usable for now. 
+             * so ignore the high 8 bits，as it's not usable for now.
              */
             precision = INTERVAL_PRECISION_P2(precision);
             // return if full precision
@@ -2895,7 +2895,7 @@ Datum new_time(PG_FUNCTION_ARGS)
     Timestamp dt = PG_GETARG_TIMESTAMP(0);
     text *timezone1 = PG_GETARG_TEXT_PP(1);
     text *timezone2 = PG_GETARG_TEXT_PP(2);
-    
+
     Timestamp result = DirectFunctionCall2(
         timestamptz_zone, PointerGetDatum(timezone2),
 #ifdef DOLPHIN
@@ -7791,15 +7791,15 @@ Datum make_timestamp(PG_FUNCTION_ARGS)
 
 #ifdef DOLPHIN
 /*
- * Check whether the datetime value is within the specified range: 
- * [0000-01-01 00:00:00.000000, 9999-12-31 23:59:59.999999].(the 
+ * Check whether the datetime value is within the specified range:
+ * [0000-01-01 00:00:00.000000, 9999-12-31 23:59:59.999999].(the
  * datetime range is from MySQL)
  */
 
 void check_b_format_datetime_range_with_ereport(Timestamp &datetime, bool ignore)
 {
     if (datetime < B_FORMAT_TIMESTAMP_MIN_VALUE || datetime > B_FORMAT_TIMESTAMP_MAX_VALUE) {
-        ereport((!ignore && SQL_MODE_STRICT()) ? ERROR : WARNING, 
+        ereport((!ignore && SQL_MODE_STRICT()) ? ERROR : WARNING,
             (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("date/time field value out of range")));
     }
 }
@@ -7841,7 +7841,7 @@ bool datetime_sub_interval(Timestamp datetime, Interval *span, Timestamp *result
 {
     if (datetime < B_FORMAT_TIMESTAMP_MIN_VALUE || datetime > B_FORMAT_TIMESTAMP_MAX_VALUE)
         return false;
-    
+
     bool is_success = true;
     PG_TRY();
     {
@@ -7885,9 +7885,9 @@ bool datetime_sub_interval(Timestamp datetime, Interval *span, Timestamp *result
 }
 
 /*
- * @Description: The effect is the same as the timestamp_in(). The difference 
- * is that this function does not report any errors, but instead return 
- * false. 
+ * @Description: The effect is the same as the timestamp_in(). The difference
+ * is that this function does not report any errors, but instead return
+ * false.
  * @return false if the input string cannot be converted to datetime, otherwise true.
 */
 bool datetime_in_no_ereport(const char *str, Timestamp *datetime, bool can_ignore)
@@ -7916,7 +7916,7 @@ bool datetime_in_no_ereport(const char *str, Timestamp *datetime, bool can_ignor
 /**
  * Convert non-NULL values of the indicated types to the Timestamp value
  */
-void convert_to_datetime(Datum value, Oid valuetypid, Timestamp *datetime) 
+void convert_to_datetime(Datum value, Oid valuetypid, Timestamp *datetime)
 {
     TimestampTz timestamptz;
     switch (valuetypid) {
@@ -7970,7 +7970,7 @@ void convert_to_datetime(Datum value, Oid valuetypid, Timestamp *datetime)
 #endif
             break;
         }
-            
+
         case TIMEOID: {
             // The conversion rule from Time to Timestamp is:
             // Combining the current date withe the input time
@@ -7998,16 +7998,16 @@ void convert_to_datetime(Datum value, Oid valuetypid, Timestamp *datetime)
             break;
         }
         case FLOAT4OID:
-            *datetime = DatumGetTimeADT(DirectFunctionCall1(numeric_b_format_datetime, 
+            *datetime = DatumGetTimeADT(DirectFunctionCall1(numeric_b_format_datetime,
                                     DirectFunctionCall1(float4_numeric, value)));
             break;
         case FLOAT8OID: {
-            *datetime = DatumGetTimeADT(DirectFunctionCall1(numeric_b_format_datetime, 
+            *datetime = DatumGetTimeADT(DirectFunctionCall1(numeric_b_format_datetime,
                                     DirectFunctionCall1(float8_numeric, value)));
             break;
         }
         case BOOLOID: {
-            *datetime = DatumGetTimestamp(DirectFunctionCall1(int32_b_format_datetime, 
+            *datetime = DatumGetTimestamp(DirectFunctionCall1(int32_b_format_datetime,
                                         DirectFunctionCall1(bool_int4, value)));
             break;
         }
@@ -8031,7 +8031,7 @@ void convert_to_datetime(Datum value, Oid valuetypid, Timestamp *datetime)
             } else {
                 ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("unsupported input data type")));
             }
-        }      
+        }
     }
 }
 
@@ -8040,7 +8040,7 @@ void convert_to_datetime(Datum value, Oid valuetypid, Timestamp *datetime)
  * Timestamp type cannot exceed this range: [0000-01-01 00:00:00, 9999-12-31 23:59:59.999999]
  * TimeADT type cannot exceed this range: [-838:59:59, 838:59:59]
  * Error will be reported if the above range is exceeded.
- * @return: Actual time type oid. 
+ * @return: Actual time type oid.
  */
 Oid convert_cstring_to_datetime_time(const char* str, Timestamp *datetime, TimeADT *time,
     bool can_ignore, bool* result_isnull)
@@ -8168,7 +8168,7 @@ Oid convert_unknown_to_datetime_time(const char* str, Timestamp *datetime, TimeA
  * Timestamp type cannot exceed this range: [0000-01-01 00:00:00, 9999-12-31 23:59:59.999999]
  * TimeADT type cannot exceed this range: [-838:59:59, 838:59:59]
  * Error will be reported if the above range is exceeded.
- * @return: Actual time type oid. 
+ * @return: Actual time type oid.
  */
 Oid convert_to_datetime_time(Datum value, Oid valuetypid, Timestamp *datetime, TimeADT *time,
     bool can_ignore, bool* result_isnull)
@@ -8203,7 +8203,7 @@ Oid convert_to_datetime_time(Datum value, Oid valuetypid, Timestamp *datetime, T
         case INT1OID:
         case INT2OID:
         case INT4OID:
-        case BOOLOID: 
+        case BOOLOID:
         case BITOID: {
             convert_to_time(value, valuetypid, time, can_ignore, result_isnull);
             check_b_format_time_range_with_ereport(*time);
@@ -8259,8 +8259,8 @@ Oid convert_to_datetime_time(Datum value, Oid valuetypid, Timestamp *datetime, T
             }
         }
         default: {
-            if (valuetypid == UINT1OID || 
-                valuetypid == UINT2OID || 
+            if (valuetypid == UINT1OID ||
+                valuetypid == UINT2OID ||
                 valuetypid == YEAROID) {
                 convert_to_time(value, valuetypid, time, can_ignore);
                 check_b_format_time_range_with_ereport(*time, can_ignore);
@@ -8287,7 +8287,7 @@ Oid convert_to_datetime_time(Datum value, Oid valuetypid, Timestamp *datetime, T
     }
 }
 
-/* 
+/*
  * @Description: Subtract time from a datetime, giving a new datetime and assign it to result.
  * @return: false if parameter date or result out of range, otherwise true
  */
@@ -8310,7 +8310,7 @@ bool datetime_sub_time(Timestamp datetime, TimeADT time_sub, Timestamp* result)
 
 /* subtime(expr1, expr2)
  * @Description: Subtract time from a datetime/time converted from text, giving a new datetime/time.
- * The return type is the same as the type of the first parameter (datetime/time). (The actual return 
+ * The return type is the same as the type of the first parameter (datetime/time). (The actual return
  * type is CString, and the return type is distinguished by a string in datetime or time format)
  */
 Datum subtime(PG_FUNCTION_ARGS)
@@ -8713,19 +8713,19 @@ Datum time_format(PG_FUNCTION_ARGS)
     pfree_ext(format);
     result = cstring_to_text_with_len(str->data, str->len);
     DestroyStringInfo(str);
-    
+
     PG_RETURN_TEXT_P(result);
 }
 
-/* 
+/*
  * The effect is the same as time_format()
- * This function is used to receive date parameter and the date 
+ * This function is used to receive date parameter and the date
  * is required to be in the range of [0000-01-01, 9999-12-31]
  */
 Datum time_format_date(PG_FUNCTION_ARGS)
 {
     DateADT date = PG_GETARG_DATEADT(0);
-    
+
     if (date < B_FORMAT_DATEADT_MIN_VALUE || date > B_FORMAT_DATEADT_MAX_VALUE) {
         ereport(ERROR,
                 (errcode(ERRCODE_DATETIME_FIELD_OVERFLOW),
@@ -8740,17 +8740,17 @@ Datum time_format_date(PG_FUNCTION_ARGS)
  * @return: if the result time is in the range that can be represented, return the result.
  * Otherwise return the B_FORMAT_TIME_MAX_VALUE
  */
-TimeADT time_sub_interval(TimeADT time, Interval *span) 
+TimeADT time_sub_interval(TimeADT time, Interval *span)
 {
     if (span->month || span->day < -B_FORMAT_TIME_MAX_VALUE_TO_DAY ||
         span->day > B_FORMAT_TIME_MAX_VALUE_TO_DAY) {
-        ereport(ERROR, (errcode(ERRCODE_DATETIME_FIELD_OVERFLOW), 
+        ereport(ERROR, (errcode(ERRCODE_DATETIME_FIELD_OVERFLOW),
                         errmsg("time field value out of range")));
         return B_FORMAT_TIME_MAX_VALUE;
     } else {
         TimeADT result = time - (span->day * SECS_PER_DAY * USECS_PER_SEC + span->time);
         if (result < -B_FORMAT_TIME_MAX_VALUE || result > B_FORMAT_TIME_MAX_VALUE) {
-            ereport(ERROR, (errcode(ERRCODE_DATETIME_FIELD_OVERFLOW), 
+            ereport(ERROR, (errcode(ERRCODE_DATETIME_FIELD_OVERFLOW),
                             errmsg("time field value out of range")));
             return B_FORMAT_TIME_MAX_VALUE;
         }
@@ -8808,7 +8808,7 @@ bool calc_interval(Interval *span, lldiv_t arg, int dtk)
  * @Description: Determine whether the format of the result should turn to datetime from date.
  * @result: true if need conversion, false otherwise.
  */
-bool determine_conversion(int dtk) 
+bool determine_conversion(int dtk)
 {
     switch (dtk) {
         case DTK_HOUR:
@@ -8842,7 +8842,7 @@ bool is_conversion_from_time_to_datetime(int dtk, Oid expr_type)
 
 
 /*
- * @Description: Internal operation function of timestamp_add_numeric() 
+ * @Description: Internal operation function of timestamp_add_numeric()
  * and timestamp_add_text() function.
  * @return: a date ,datetime or time value (text type).
  */
@@ -9003,7 +9003,7 @@ Datum timestamp_add_string(PG_FUNCTION_ARGS, text *units, text *num_txt)
     int true_len, errorno;
     long long ret = str2ll_with_endptr(num_str, strlen(num_str), &true_len, &errorno);
     if (errorno == EDOM && SQL_MODE_STRICT()) {
-        ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), 
+        ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION),
                         errmsg("Truncated incorrect INTEGER value: %s", num_str)));
     }
 
@@ -9073,8 +9073,8 @@ Datum timestamp_param1(PG_FUNCTION_ARGS)
 }
 
 /**
- * Compatible with timestamp(expr1, expr2) function in mysql. 
- * Adding the time expression expr2 to the date or datetime expression expr1 
+ * Compatible with timestamp(expr1, expr2) function in mysql.
+ * Adding the time expression expr2 to the date or datetime expression expr1
  * and returns the result as a datetime value.
  *
  * @return datetime value.
@@ -9380,7 +9380,7 @@ Datum monthname_text(PG_FUNCTION_ARGS)
     struct pg_tm result_tt, *result_tm = &result_tt;
     fsec_t fsec;
     Datum result;
-    
+
     if (!datetime_in_with_sql_mode(date_str, result_tm, &fsec, NO_ZERO_DATE_SET()) || result_tm->tm_mon == 0) {
         PG_RETURN_NULL();
     }
@@ -9638,7 +9638,7 @@ int b_db_cal_week(struct pg_tm* tm, int64 mode, uint *year)
     if (tm_mon == JANUARY && tm_mday <= DAYS_PER_WEEK - weekday) {
         if (!week_scope && ((first_week && weekday != 0) || (!first_week && weekday >= FOUR_DAYS_IN_YEAR)))
             return 0;
-        
+
         week_scope = true;
         (*year)--;
         days = isleap(*year) ? DAYS_PER_LEAP_YEAR : DAYS_PER_COMMON_YEAR;
@@ -9650,7 +9650,7 @@ int b_db_cal_week(struct pg_tm* tm, int64 mode, uint *year)
         days = sum_day - (sum_start_day + (DAYS_PER_WEEK - weekday));
     else
         days = sum_day - (sum_start_day - weekday);
-    
+
     if (week_scope && days >= WEEKS_PER_YEAR * DAYS_PER_WEEK) {
         weekday = (weekday + (isleap(*year) ? DAYS_PER_LEAP_YEAR : DAYS_PER_COMMON_YEAR)) % DAYS_PER_WEEK;
         if ((first_week && weekday == 0) || (!first_week && weekday < FOUR_DAYS_IN_YEAR)) {
@@ -9683,7 +9683,7 @@ Datum week_text(PG_FUNCTION_ARGS)
     struct pg_tm result_tt, *result_tm = &result_tt;
     fsec_t fsec;
     int32 week;
-    int64 mode; 
+    int64 mode;
 
     if (PG_ARGISNULL(0)) {
         PG_RETURN_NULL();
@@ -9877,7 +9877,7 @@ static bool timestampdiff_datetime_internal(int64 *result,  text *units, Timesta
     return ret;
 }
 
-/* 
+/*
  * function for B compatibility timestampdiff(unit, datetime/date, datetime/date)
  */
 Datum timestampdiff_datetime_tt(PG_FUNCTION_ARGS)
@@ -9920,7 +9920,7 @@ Datum timestampdiff_datetime_nn(PG_FUNCTION_ARGS)
     Numeric_to_lldiv(num1, &div1);
     Numeric_to_lldiv(num2, &div2);
 
-    if (!lldiv_decode_datetime(num1, &div1, tm1, &fsec1, NORMAL_DATE, &date_type1) || 
+    if (!lldiv_decode_datetime(num1, &div1, tm1, &fsec1, NORMAL_DATE, &date_type1) ||
         !lldiv_decode_datetime(num2, &div2, tm2, &fsec2, NORMAL_DATE, &date_type2)) {
         PG_RETURN_NULL();
     }
@@ -9947,7 +9947,7 @@ Datum timestampdiff_datetime_tn(PG_FUNCTION_ARGS)
 
     Numeric_to_lldiv(num, &div);
 
-    if (!datetime_in_with_sql_mode(str, tm1, &fsec1, TIME_NO_ZERO_DATE) || 
+    if (!datetime_in_with_sql_mode(str, tm1, &fsec1, TIME_NO_ZERO_DATE) ||
         !lldiv_decode_datetime(num, &div, tm2, &fsec2, NORMAL_DATE, &date_type)) {
         PG_RETURN_NULL();
     }
@@ -9966,7 +9966,7 @@ void add_currentdate_to_time(TimeADT time, Timestamp *result)
     int tzp;
     struct pg_tm tt, *tm = &tt;
     fsec_t fsec;
-    
+
     state_start_timestamp = GetCurrentStatementStartTimestamp();
     timestamp2tm(state_start_timestamp, &tzp, tm, &fsec, NULL, NULL);
     tt.tm_hour = tt.tm_min = tt.tm_sec = 0;
@@ -10065,7 +10065,7 @@ static inline bool datetime_in_unixtimestmap(Timestamp datetime)
     if (datetime < UNIXTIMESTAMP_START_VALUE || datetime > UNIXTIMESTAMP_END_VALUE)
         ret = false;
 #else
-    if (datetime < (double)UNIXTIMESTAMP_START_VALUE / USECS_PER_SEC || 
+    if (datetime < (double)UNIXTIMESTAMP_START_VALUE / USECS_PER_SEC ||
         datetime > (double)UNIXTIMESTAMP_END_VALUE / USECS_PER_SEC)
         ret = false;
 #endif
@@ -10130,11 +10130,11 @@ static inline bool calc_timestamp_internal(text *zone, Timestamp datetime, Times
     int type = 0;
     pg_tz *tzp = NULL;
     char tzname[TZ_STRLEN_MAX + 1];
-    
+
     if(!resolve_tzname(zone, tzname, &tzp, &type, &val)) {
         return false;
     }
-    
+
     if(type == TZ || type == DTZ) {
        tz = -(val * MINS_PER_HOUR);
        *result = dt2local(datetime, tz);
@@ -10168,11 +10168,11 @@ static inline bool calc_timestamptz_internal(text *zone, TimestampTz timestamp, 
     int type = 0;
     pg_tz *tzp = NULL;
     char tzname[TZ_STRLEN_MAX + 1];
-    
+
     if(!resolve_tzname(zone, tzname, &tzp, &type, &val)) {
         return false;
     }
-    
+
     if(type == TZ || type == DTZ) {
        tz = val * MINS_PER_HOUR;
        *result = dt2local(timestamp, tz);
@@ -10270,7 +10270,7 @@ Datum convert_tz_t(PG_FUNCTION_ARGS)
 
     int from_ok = tz_type(str2);
     int to_ok = tz_type(str3);
-    
+
     if (!datetime_in_with_sql_mode(str1, tm, &fsec, TIME_NO_ZERO_DATE) || from_ok == -1 || to_ok == -1) {
         PG_RETURN_NULL();
     }
@@ -10293,7 +10293,7 @@ Datum convert_tz_n(PG_FUNCTION_ARGS)
     fsec_t fsec;
     int date_type = 0;
     Timestamp raw_datetime, result;
-    
+
     int from_ok = tz_type(str2);
     int to_ok = tz_type(str3);
     Numeric_to_lldiv(num, &div);
@@ -10314,7 +10314,7 @@ Datum convert_tz_time(PG_FUNCTION_ARGS)
     char *str2 = text_to_cstring(expr2);
     char *str3 = text_to_cstring(expr3);
     Timestamp raw_datetime, result;
-    
+
     int from_ok = tz_type(str2);
     int to_ok = tz_type(str3);
 
@@ -10595,7 +10595,7 @@ static inline bool date_format_internal(char *str, char *buf, char *format, int 
             case 'D':{  // day of month with suffix
                 insert_len = sprintf_s(buf, MAXDATELEN, "%d", tm->tm_mday);
                 securec_check_ss(insert_len, "", "");
-                
+
                 rc = strcat_s(str, remain, buf);
                 securec_check(rc, "", "");
                 remain -= insert_len;
@@ -11112,7 +11112,7 @@ static inline int find_index_with_name(char **name_array, int array_len, char *n
     for (pos = 0; pos < array_len; ++pos) {
         j = name_array[pos];
         for (i = name_start;
-             i != name_end && toupper((unsigned char)(*i)) == toupper((unsigned char)(*j)); 
+             i != name_end && toupper((unsigned char)(*i)) == toupper((unsigned char)(*j));
              ++i, ++j)
             ;
         if (i == cp && *j == '\0') {
@@ -11160,7 +11160,7 @@ static inline bool calc_compound_specifiers(const char *format, char *str, struc
             ++str;
         if (str >= str_end)
             break;
-        
+
         if (*format_ptr == '%' && (format_ptr + 1) != format_end) {
             int tmp_len = 0, true_len = 0;
             int val_len = (int)(str_end - str);
@@ -11264,7 +11264,7 @@ static inline bool week_year_to_date(struct pg_tm *tm, bool sunday_first_without
      * case1: %V is used with %x
      *        or
      *        %v is used with %X
-     * 
+     *
      * case2: %U or %u is used with %X or %x
     */
     if ((strict_week_range &&
@@ -11355,7 +11355,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
     int format_len = strlen(format);
     char *str_begin = str, *str_end = str + str_len;
     char *format_ptr = format, *format_end = format + format_len;
-    
+
     MyLocale *locale = NULL;
     bool time_in12 = false;
     int frac_part = 0;
@@ -11375,7 +11375,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
             ++str;
         if (str >= str_end)
             break;
-        
+
         if (*format_ptr == '%' && (format_ptr + 1) != format_end) {
             int tmp_len = 0, true_len = 0;
             int val_len = (int)(str_end - str);
@@ -11444,14 +11444,14 @@ Datum str_to_date(PG_FUNCTION_ARGS)
                     tm->tm_hour = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error);
                     str += true_len;
                     break;
-                
+
                 /* minute */
                 case 'i':
                     tmp_len = (TWO_DIGIT_LEN < val_len ? TWO_DIGIT_LEN : val_len);
                     tm->tm_min = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error);
                     str += true_len;
                     break;
-                
+
                 /* second */
                 case 's':
                 case 'S':
@@ -11459,7 +11459,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
                     tm->tm_sec = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error);
                     str += true_len;
                     break;
-                
+
                 /* fractional second */
                 case 'f':
                     tmp_len = (int)(str_end - str);
@@ -11487,7 +11487,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
                         goto err;
                     str += TWO_DIGIT_LEN;
                     break;
-                
+
                 /* something else */
                 case 'W':
                     if (locale == NULL) {
@@ -11517,7 +11517,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
                     yearday = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error);
                     str += true_len;
                     break;
-                
+
                 /* week numbers */
                 case 'V':
                 case 'U':
@@ -11526,7 +11526,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
                     sunday_first_without_iso = (*format_ptr =='U' || *format_ptr == 'V');
                     strict_week_range = (*format_ptr =='V' || *format_ptr =='v');
                     tmp_len = (TWO_DIGIT_LEN < val_len ? TWO_DIGIT_LEN : val_len);
-                    if ((weeknumber = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error)) < 0 || 
+                    if ((weeknumber = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error)) < 0 ||
                         (strict_week_range && !weeknumber) || weeknumber > (WEEKS_PER_YEAR + 1))
                         goto err;
                     str += true_len;
@@ -11539,19 +11539,19 @@ Datum str_to_date(PG_FUNCTION_ARGS)
                     strict_week_year = (int)str2ll_with_endptr(str, tmp_len, &true_len, &error);
                     str += true_len;
                     break;
-                
+
                 /* time in am/pm notation */
                 case 'r':
                     if (!calc_compound_specifiers("%I:%i:%S %p", str, tm, &str))
                         goto err;
                     break;
-                
+
                 /* time in 24-hour notation */
                 case 'T':
                     if (!calc_compound_specifiers("%H:%i:%S", str, tm, &str))
                         goto err;
                     break;
-                
+
                 /* conversion specifiers that match classes of characters */
                 case '.':
                     while (str < str_end && ispunct((unsigned char)(*str)))
@@ -11592,11 +11592,11 @@ Datum str_to_date(PG_FUNCTION_ARGS)
             goto err;
         tm->tm_hour = tm->tm_hour % HOURS_HALF_DAY + daypart;
     }
-    
+
     if (yearday > 0 && !yearday_to_date(tm, yearday))
         goto err;
 
-    if (weeknumber >= 0 && weekday && 
+    if (weeknumber >= 0 && weekday &&
         !week_year_to_date(tm, sunday_first_without_iso, strict_week_range, weeknumber, weekday, is_strict_week_year, strict_week_year))
         goto err;
 
@@ -11605,7 +11605,7 @@ Datum str_to_date(PG_FUNCTION_ARGS)
         tm->tm_hour >= HOURS_PER_DAY || tm->tm_min >= MINS_PER_HOUR || tm->tm_sec >= SECS_PER_MINUTE ||
         !CheckDateRange(tm, non_zero_date(tm), sql_mode_to_time_flags()))
         goto err;
-    
+
     if (return_type == DTK_TIME && tm->tm_mday) {
         tm->tm_hour += tm->tm_mday * HOURS_PER_DAY;
         tm->tm_mday = 0;
@@ -11651,7 +11651,7 @@ Datum from_unixtime_with_one_arg(PG_FUNCTION_ARGS)
     Numeric num = PG_GETARG_NUMERIC(0);
     lldiv_t div;
     Timestamp datetime;
-    
+
     Numeric_to_lldiv(num, &div);
     if (div.quot > MAX_UNIXTIMESTAMP_VALUE || div.quot < 0 || div.rem < 0)
         PG_RETURN_NULL();
@@ -11671,7 +11671,7 @@ Datum from_unixtime_with_two_arg(PG_FUNCTION_ARGS)
     Numeric_to_lldiv(num, &div);
     if (div.quot > MAX_UNIXTIMESTAMP_VALUE || div.quot < 0 || div.rem < 0 || strlen(format) == 0)
         PG_RETURN_NULL();
-    
+
     datetime = from_unixtime_internal(&div);
     tmp = DatumGetCString(DirectFunctionCall1(timestamp_out, TimestampGetDatum(datetime)));
     PG_RETURN_TEXT_P(DirectFunctionCall2(date_format_text, PointerGetDatum(cstring_to_text(tmp)), PointerGetDatum(format_text)));
@@ -11731,7 +11731,7 @@ Datum timestamp_xor_transfn(PG_FUNCTION_ARGS)
 
         if (timestamp2tm(timestamp, &tz, tm, &fsec, &tzn, NULL) != 0)
             ereport(ERROR, (errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("timestamp out of range")));
-        
+
         ts_int = tm->tm_year*1e10 + tm->tm_mon*1e8 + tm->tm_mday*1e6 + tm->tm_hour*1e4 + tm->tm_min*1e2 + tm->tm_sec;
 
         state = state ^ ts_int;
@@ -12061,7 +12061,7 @@ PG_FUNCTION_INFO_V1_PUBLIC(subtime_text);
 extern "C" DLL_PUBLIC Datum subtime_text(PG_FUNCTION_ARGS);
 /* subtime(Text, time)
  * @Description: Subtract time from a datetime/time converted from text, giving a new datetime/time.
- * The return type is the same as the type of the first parameter (datetime/time). (The actual return 
+ * The return type is the same as the type of the first parameter (datetime/time). (The actual return
  * type is CString, and the return type is distinguished by a string in datetime or time format)
  */
 Datum subtime_text(PG_FUNCTION_ARGS)
@@ -12402,7 +12402,7 @@ Datum unix_timestamp_numeric(PG_FUNCTION_ARGS)
 
 PG_FUNCTION_INFO_V1_PUBLIC(timestampdiff_datetime);
 extern "C" DLL_PUBLIC Datum timestampdiff_datetime(PG_FUNCTION_ARGS);
-/* 
+/*
  * function for B compatibility timestampdiff(unit, datetime/date, datetime/date)
  */
 Datum timestampdiff_datetime(PG_FUNCTION_ARGS)
@@ -12729,7 +12729,7 @@ Datum time_eq_timestamptz(PG_FUNCTION_ARGS)
     TimeADT time1 = PG_GETARG_TIMEADT(0);
     TimestampTz dt1 = time2timestamptz(time1);
     TimestampTz dt2 = PG_GETARG_TIMESTAMPTZ(1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) == 0);
 }
 
@@ -12738,7 +12738,7 @@ Datum time_ne_timestamptz(PG_FUNCTION_ARGS)
     TimeADT time1 = PG_GETARG_TIMEADT(0);
     TimestampTz dt1 = time2timestamptz(time1);
     TimestampTz dt2 = PG_GETARG_TIMESTAMPTZ(1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) != 0);
 }
 
@@ -12747,7 +12747,7 @@ Datum time_lt_timestamptz(PG_FUNCTION_ARGS)
     TimeADT time1 = PG_GETARG_TIMEADT(0);
     TimestampTz dt1 = time2timestamptz(time1);
     TimestampTz dt2 = PG_GETARG_TIMESTAMPTZ(1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) < 0);
 }
 
@@ -12756,7 +12756,7 @@ Datum time_le_timestamptz(PG_FUNCTION_ARGS)
     TimeADT time1 = PG_GETARG_TIMEADT(0);
     TimestampTz dt1 = time2timestamptz(time1);
     TimestampTz dt2 = PG_GETARG_TIMESTAMPTZ(1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) <= 0);
 }
 
@@ -12765,7 +12765,7 @@ Datum time_gt_timestamptz(PG_FUNCTION_ARGS)
     TimeADT time1 = PG_GETARG_TIMEADT(0);
     TimestampTz dt1 = time2timestamptz(time1);
     TimestampTz dt2 = PG_GETARG_TIMESTAMPTZ(1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) > 0);
 }
 
@@ -12774,7 +12774,7 @@ Datum time_ge_timestamptz(PG_FUNCTION_ARGS)
     TimeADT time1 = PG_GETARG_TIMEADT(0);
     TimestampTz dt1 = time2timestamptz(time1);
     TimestampTz dt2 = PG_GETARG_TIMESTAMPTZ(1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) >= 0);
 }
 /* timestamptz_time */
@@ -12783,7 +12783,7 @@ Datum timestamptz_eq_time(PG_FUNCTION_ARGS)
     TimestampTz dt1 = PG_GETARG_TIMESTAMPTZ(0);
     TimeADT time1 = PG_GETARG_TIMEADT(1);
     TimestampTz dt2 = time2timestamptz(time1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) == 0);
 }
 
@@ -12792,7 +12792,7 @@ Datum timestamptz_ne_time(PG_FUNCTION_ARGS)
     TimestampTz dt1 = PG_GETARG_TIMESTAMPTZ(0);
     TimeADT time1 = PG_GETARG_TIMEADT(1);
     TimestampTz dt2 = time2timestamptz(time1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) != 0);
 }
 
@@ -12801,7 +12801,7 @@ Datum timestamptz_lt_time(PG_FUNCTION_ARGS)
     TimestampTz dt1 = PG_GETARG_TIMESTAMPTZ(0);
     TimeADT time1 = PG_GETARG_TIMEADT(1);
     TimestampTz dt2 = time2timestamptz(time1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) < 0);
 }
 
@@ -12810,7 +12810,7 @@ Datum timestamptz_le_time(PG_FUNCTION_ARGS)
     TimestampTz dt1 = PG_GETARG_TIMESTAMPTZ(0);
     TimeADT time1 = PG_GETARG_TIMEADT(1);
     TimestampTz dt2 = time2timestamptz(time1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) <= 0);
 }
 
@@ -12819,7 +12819,7 @@ Datum timestamptz_gt_time(PG_FUNCTION_ARGS)
     TimestampTz dt1 = PG_GETARG_TIMESTAMPTZ(0);
     TimeADT time1 = PG_GETARG_TIMEADT(1);
     TimestampTz dt2 = time2timestamptz(time1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) > 0);
 }
 
@@ -12828,7 +12828,7 @@ Datum timestamptz_ge_time(PG_FUNCTION_ARGS)
     TimestampTz dt1 = PG_GETARG_TIMESTAMPTZ(0);
     TimeADT time1 = PG_GETARG_TIMEADT(1);
     TimestampTz dt2 = time2timestamptz(time1);
-    
+
     PG_RETURN_BOOL(timestamptz_cmp_internal(dt1, dt2) >= 0);
 }
 
@@ -13132,7 +13132,7 @@ Datum binary_timestamptz(PG_FUNCTION_ARGS)
 
     Datum result = timestamptz_internal(fcinfo, data, TIME_IN, &time_error_type);
     pfree_ext(data);
-    
+
     if (time_error_type == TIME_INCORRECT &&
         (FCINFO_GET_COERCION_CONTEXT(fcinfo) == COERCION_IMPLICIT || FCINFO_GET_COERCION_CONTEXT(fcinfo) == COERCION_EXPLICIT)) {
         PG_RETURN_NULL();
@@ -13168,7 +13168,7 @@ Datum get_coerce_node_datum(Datum val, Oid sourceType, Oid targetType, CoercionC
         Node* node = (Node*)makeConst(sourceType, -1, -1, -1, val, false, false, NULL);
         Node* newNode = coerce_type(NULL, node, sourceType, targetType, -1, ccontext, cform, NULL, NULL, -1);
         Node* constNode = eval_const_node(newNode, can_ignore);
-        
+
         if (IsA(constNode, Const)) {
             datumVal = ((Const *)constNode)->constvalue;
         } else if (IsA(constNode, FuncExpr)) {
@@ -13556,8 +13556,8 @@ Datum any2interval(PG_FUNCTION_ARGS)
 
     if (MakeInterval(datumVal, datumValType, itv, typmod, precision, fcinfo->can_ignore)) {
         PG_RETURN_INTERVAL_P(itv);
-    } 
-    
+    }
+
     PG_RETURN_NULL();
 }
 #endif

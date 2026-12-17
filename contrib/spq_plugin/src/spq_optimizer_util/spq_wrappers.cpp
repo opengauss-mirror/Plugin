@@ -643,7 +643,7 @@ int spqdb::GetAggregateArgTypes(Aggref *aggref, Oid *inputTypes)
     SPQ_WRAP_END;
     return 0;
 }
- 
+
 Oid spqdb::ResolveAggregateTransType(Oid aggfnoid, Oid aggtranstype, Oid *inputTypes, int numArguments)
 {
     SPQ_WRAP_START;
@@ -2063,7 +2063,7 @@ spqdb::GetLogicalIndexInfo(Oid root_oid, Oid index_oid)
 {
 	SPQ_WRAP_START;
 	{
-		// catalog tables: pg_index 
+		// catalog tables: pg_index
 		return logicalIndexInfoForIndexOid(root_oid, index_oid);
 	}
 	SPQ_WRAP_END;
@@ -2075,7 +2075,7 @@ spqdb::GetLogicalIndexType(Oid index_oid)
 {
 	SPQ_WRAP_START;
 	{
-		// catalog tables: pg_index 
+		// catalog tables: pg_index
 		return logicalIndexTypeForIndexOid(index_oid);
 	}
 	SPQ_WRAP_END;
@@ -2112,7 +2112,7 @@ spqdb::GetExternalTableEntry(Oid rel_oid)
 {
 	SPQ_WRAP_START;
 	{
-		// catalog tables: pg_exttable 
+		// catalog tables: pg_exttable
 		return GetExtTableEntry(rel_oid);
 	}
 	SPQ_WRAP_END;
@@ -2221,7 +2221,7 @@ spqdb::GetComponentDatabases(void)
 {
 	SPQ_WRAP_START;
 	{
-		// catalog tables: spq_segment_config 
+		// catalog tables: spq_segment_config
 		return cdbcomponent_getCdbComponents();
 	}
 	SPQ_WRAP_END;

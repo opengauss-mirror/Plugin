@@ -757,7 +757,7 @@ Datum float8in(PG_FUNCTION_ARGS)
         } else if (val < -__DBL_MAX__) {
             ereport(WARNING, (errmsg("value out of range: overflow")));
             val = -__DBL_MAX__;
-        } 
+        }
     }
 
     CHECKFLOATVAL(val, true, true);
@@ -1390,7 +1390,7 @@ Datum dtoi4(PG_FUNCTION_ARGS)
      */
     if (isnan(num))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("integer out of range")));
-    
+
     /* keyword IGNORE has priority than sql mode */
     if (num < (float8)PG_INT32_MIN || num >= -((float8)PG_INT32_MIN)) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
@@ -1482,7 +1482,7 @@ Datum ftoi4(PG_FUNCTION_ARGS)
      */
     if (isnan(num))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("integer out of range")));
-    
+
     /* keyword IGNORE has priority than sql mode */
     if (num < (float4)PG_INT32_MIN || num >= -((float4)PG_INT32_MIN)) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
@@ -1683,7 +1683,7 @@ Datum dpow(PG_FUNCTION_ARGS)
      * divide-by-zero error code for 0 ^ -1.
      */
     if (arg1 == 0 && arg2 < 0) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
             errmsg("zero raised to a negative power is undefined")));
     }
 
@@ -1720,7 +1720,7 @@ Datum dpow(PG_FUNCTION_ARGS)
 
 /*
  * dpow_xor
- * 
+ *
  * 	Only needed for ^ to be compatible with both xor and power
  */
 Datum dpow_xor(PG_FUNCTION_ARGS)
@@ -1807,7 +1807,7 @@ static float8 get_log_result(float8 arg, bool is_log10)
      */
     if (arg == 0.0) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_LOG), errmsg("cannot take logarithm of zero")));
-    }    
+    }
     if (arg < 0) {
         ereport(
             ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_LOG), errmsg("cannot take logarithm of a negative number")));
@@ -3203,7 +3203,7 @@ extern "C" DLL_PUBLIC Datum float8_bool(PG_FUNCTION_ARGS);
 Datum float8_bool(PG_FUNCTION_ARGS)
 {
     float8 num = PG_GETARG_FLOAT8(0);
-    
+
     if (num == 0.0 || isnan(num))
         PG_RETURN_BOOL(false);
     else
@@ -3466,8 +3466,8 @@ Datum to_binary_float_text(PG_FUNCTION_ARGS)
     /*
      * IF str1 is NULL, return NULL, expect with default and str2 convert error.
      */
-    if (str1_null && with_default && !str2_null && err2) 
-        ereport(ERROR, 
+    if (str1_null && with_default && !str2_null && err2)
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("invalid input syntax for type real")));
 
@@ -3481,13 +3481,13 @@ Datum to_binary_float_text(PG_FUNCTION_ARGS)
             PG_RETURN_NULL();
 
         if (err2)
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid input syntax for type real")));
-        else 
+        else
             result = r2;
     } else {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("invalid input syntax for type real")));
     }
@@ -3538,7 +3538,7 @@ Datum to_binary_float_text_number(PG_FUNCTION_ARGS)
     }
 
     if (err) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("invalid input syntax for type real")));
     }

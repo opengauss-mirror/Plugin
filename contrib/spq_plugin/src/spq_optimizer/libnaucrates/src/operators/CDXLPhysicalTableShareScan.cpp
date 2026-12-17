@@ -87,7 +87,7 @@ CDXLPhysicalTableShareScan::SetTableDescriptor
 {
     // allow setting table descriptor only once
     SPQOS_ASSERT(NULL == m_dxl_table_descr);
-    
+
     m_dxl_table_descr = table_descr;
 }
 
@@ -152,19 +152,19 @@ CDXLPhysicalTableShareScan::SerializeToDXL
     const
 {
     const CWStringConst *element_name = GetOpNameStr();
-    
+
     xml_serializer->OpenElement(CDXLTokens::GetDXLTokenStr(EdxltokenNamespacePrefix), element_name);
-    
+
     // serialize properties
     dxlnode->SerializePropertiesToDXL(xml_serializer);
-    
+
     // serialize children
     dxlnode->SerializeChildrenToDXL(xml_serializer);
-    
+
     // serialize table descriptor
     m_dxl_table_descr->SerializeToDXL(xml_serializer);
-    
-    xml_serializer->CloseElement(CDXLTokens::GetDXLTokenStr(EdxltokenNamespacePrefix), element_name);        
+
+    xml_serializer->CloseElement(CDXLTokens::GetDXLTokenStr(EdxltokenNamespacePrefix), element_name);
 }
 
 #ifdef SPQOS_DEBUG
@@ -173,7 +173,7 @@ CDXLPhysicalTableShareScan::SerializeToDXL
 //        CDXLPhysicalTableShareScan::AssertValid
 //
 //    @doc:
-//        Checks whether operator node is well-structured 
+//        Checks whether operator node is well-structured
 //
 //---------------------------------------------------------------------------
 void
@@ -181,15 +181,15 @@ CDXLPhysicalTableShareScan::AssertValid
     (
     const CDXLNode *dxlnode,
     BOOL validate_children
-    ) 
+    )
     const
 {
     // assert proj list and filter are valid
     CDXLPhysical::AssertValid(dxlnode, validate_children);
-    
+
     // table scan has only 2 children
     SPQOS_ASSERT(2 == dxlnode->Arity());
-    
+
     // assert validity of table descriptor
     SPQOS_ASSERT(NULL != m_dxl_table_descr);
     SPQOS_ASSERT(NULL != m_dxl_table_descr->MdName());

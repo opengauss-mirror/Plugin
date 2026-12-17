@@ -266,10 +266,10 @@ static void checkPartitionConstraintWithExpr(Constraint* con)
     /* the primary key and unique index of partition table does not support expression index */
     if (con->contype == CONSTR_PRIMARY || con->contype == CONSTR_UNIQUE) {
         ListCell* lc_key = NULL;
-        
+
         foreach(lc_key, con->keys) {
             IndexElem *elem = (IndexElem*)lfirst(lc_key);
-            
+
             if (PointerIsValid(elem->expr)) {
                 ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("partition table does not support expression index")));
@@ -314,7 +314,7 @@ Oid transform_default_collation(const char* collate, int charset, Oid def_coll_o
 {
     Oid coll_oid = InvalidOid;
     HeapTuple coll_tup;
-    
+
     if (collate != NULL && charset != PG_INVALID_ENCODING) {
         coll_oid = check_collation_by_charset(collate, charset, ignore_check);
         if (USE_DEFAULT_COLLATION && coll_oid == DEFAULT_COLLATION_OID) {
@@ -390,7 +390,7 @@ Oid fill_relation_collation(const char* collate, int charset, List** options, Oi
     Oid coll_oid = transform_default_collation(collate, charset, nsp_coll_oid);
     ListCell* cell = NULL;
     DefElem* opt = NULL;
-    
+
     if (coll_oid == InvalidOid) {
         return coll_oid;
     }
@@ -515,12 +515,12 @@ Oid *namespaceid, bool isFirstNode)
     Oid existing_relid;
     bool is_ledger_nsp = false;
     bool is_row_table = is_ledger_rowstore(stmt->options);
-    
+
     if (uuids != NIL) {
         list_free_deep(stmt->uuids);
         stmt->uuids = (List*)copyObject(uuids);
     }
-    
+
     if (stmt->relation->relpersistence == RELPERSISTENCE_TEMP && stmt->relation->schemaname)
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_TABLE_DEFINITION), errmsg("temporary tables cannot specify a schema name")));
@@ -570,7 +570,7 @@ Oid *namespaceid, bool isFirstNode)
         ObjectAddressSet(address, RelationRelationId, existing_relid);
         checkMembershipInCurrentExtension(&address);
 
-        /* 
+        /*
          * Emit the right error or warning message for a "CREATE" command issued on a exist relation.
          * remote node : should have relation if recieve "IF NOT EXISTS" stmt.
          */
@@ -933,7 +933,7 @@ Oid *namespaceid, bool isFirstNode)
      */
     if (cxt.ispartitioned && DB_IS_CMPT(B_FORMAT)) {
         ListCell* lc_con = NULL;
-        
+
         foreach (lc_con, cxt.ixconstraints) {
             Constraint* constraint = (Constraint*)lfirst(lc_con);
             AssertEreport(IsA(constraint, Constraint), MOD_OPT, "");
@@ -2102,7 +2102,7 @@ static void checkTableLikeSequence(Node* cooked_default)
                 errmsg("CREATE TABLE LIKE with column sequence "
                        "in different NodeGroup is not supported."),
                 errdetail("Recommend to LIKE table with sequence in installation NodeGroup.")));
-    }      
+    }
     pfree_ext(seq_name);
 }
 
@@ -2506,14 +2506,14 @@ static void transformTableLikeClause(
             def->colname = pstrdup(attributeName);
             if (attribute->atttypid == BYTEAWITHOUTORDERCOLOID || attribute->atttypid == BYTEAWITHOUTORDERWITHEQUALCOLOID) {
                 /* this is client logic column. need to rewrite */
-                    HeapTuple   col_tup = SearchSysCache2(CERELIDCOUMNNAME, 
+                    HeapTuple   col_tup = SearchSysCache2(CERELIDCOUMNNAME,
                         ObjectIdGetDatum(RelationGetRelid(relation)), PointerGetDatum (def->colname));
-                    
+
                     if (!col_tup) {
                         ereport(ERROR, (errcode(ERRCODE_UNDEFINED_CL_COLUMN),
                             errmsg("could not find encrypted column for %s", def->colname)));
                     } else {
-                        
+
                         Form_gs_encrypted_columns columns_rel_data = (Form_gs_encrypted_columns)GETSTRUCT(col_tup);
                         const Oid ColSettingOid  = columns_rel_data->column_key_id;
                         HeapTuple col_setting_tup  = SearchSysCache1(COLUMNSETTINGOID, ObjectIdGetDatum(ColSettingOid));
@@ -2974,8 +2974,8 @@ static void transformTableLikeClause(
      * Likewise, copy distribution if requested
      */
     if (table_like_clause->options & CREATE_TABLE_LIKE_DISTRIBUTION) {
-        cxt->distributeby = (IS_PGXC_COORDINATOR) ? 
-                        (hideTag ? GetHideTagDistribution(tupleDesc) : getTableDistribution(relation->rd_id)) : 
+        cxt->distributeby = (IS_PGXC_COORDINATOR) ?
+                        (hideTag ? GetHideTagDistribution(tupleDesc) : getTableDistribution(relation->rd_id)) :
                         getTableHBucketDistribution(relation);
     }
 #endif
@@ -4254,7 +4254,7 @@ static void checkConditionForTransformIndex(
     if (RelationGetIndexPredicate(index_rel) != NIL)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
-                errmsg("\"%s\" is a partial index", index_name), 
+                errmsg("\"%s\" is a partial index", index_name),
                 errdetail("Cannot create a primary key or unique constraint using such an index."),
                 parser_errposition(cxt->pstate, constraint->location)));
 
@@ -4465,7 +4465,7 @@ static IndexStmt* transformIndexConstraint(Constraint* constraint, CreateStmtCon
                     // simple index column
                     AssertEreport(attnum <= heap_rel->rd_att->natts, MOD_OPT, "");
                     attform = &heap_rel->rd_att->attrs[attnum - 1];
-                    
+
                     idxElem->name = pstrdup(NameStr(attform->attname));
                     idxElem->expr = NULL;
                     idxElem->indexcolname = NULL;
@@ -4495,7 +4495,7 @@ static IndexStmt* transformIndexConstraint(Constraint* constraint, CreateStmtCon
                     idxElem->ordering = (opt & INDOPTION_DESC) ? SORTBY_DESC : SORTBY_DEFAULT;
                     idxElem->nulls_ordering = SORTBY_NULLS_DEFAULT;
                 } else {
-                    attform = SystemAttributeDefinition(attnum, heap_rel->rd_rel->relhasoids, 
+                    attform = SystemAttributeDefinition(attnum, heap_rel->rd_rel->relhasoids,
                         RELATION_HAS_BUCKET(heap_rel), RELATION_HAS_UIDS(heap_rel));
                     attname = pstrdup(NameStr(attform->attname));
                 }
@@ -4540,7 +4540,7 @@ static IndexStmt* transformIndexConstraint(Constraint* constraint, CreateStmtCon
                 }
 #endif
 
-                constraint->keys = (attnum >= 0) ? 
+                constraint->keys = (attnum >= 0) ?
                     lappend(constraint->keys, idxElem) : lappend(constraint->keys, makeString(attname));
             } else {
                 /*
@@ -4748,7 +4748,7 @@ static IndexStmt* transformIndexConstraint(Constraint* constraint, CreateStmtCon
                 }
                 iparam->nulls_ordering = SORTBY_NULLS_DEFAULT;
             }
-            
+
             index->indexParams = lappend(index->indexParams, iparam);
         }
     }
@@ -5036,11 +5036,11 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
                                 errmsg("Invalid PRIMARY KEY/UNIQUE constraint for column partitioned table"),
                                 errdetail("Columns of PRIMARY KEY/UNIQUE constraint Must contain PARTITION KEY")));
                 }
-                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("Global partition index does not support column store.")));
             }
             if (crossbucketopt > 0) {
-                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("cross-bucket index does not support column store")));
             }
             if (stmt->isconstraint && (stmt->unique || stmt->primary)) {
@@ -5055,21 +5055,21 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
         /* Global partition index only support btree index */
         if (pg_strcasecmp(stmt->accessMethod, DEFAULT_INDEX_TYPE) != 0 &&
             pg_strcasecmp(stmt->accessMethod, DEFAULT_USTORE_INDEX_TYPE) != 0) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("Global partition index only support btree and ubtree.")));
         }
         if (isColStore) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("Global partition index does not support column store.")));
         }
     } else if (crossbucketopt > 0) {
         if (pg_strcasecmp(stmt->accessMethod, DEFAULT_INDEX_TYPE) != 0) {
             /* report error when presenting crossbucket option with non-btree access method */
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("cross-bucket index only supports btree")));
         }
         if (isColStore) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("cross-bucket index does not support column store")));
         }
     } else {
@@ -5113,7 +5113,7 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
                     errmsg("access method \"%s\" does not support row store", stmt->accessMethod)));
         }
 
-        if (0 == pg_strcasecmp(stmt->accessMethod, DEFAULT_HASH_INDEX_TYPE) && 
+        if (0 == pg_strcasecmp(stmt->accessMethod, DEFAULT_HASH_INDEX_TYPE) &&
             t_thrd.proc->workingVersionNum < SUPPORT_HASH_XLOG_VERSION_NUM) {
             ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -5129,8 +5129,8 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
 
         if (u_sess->attr.attr_storage.enable_segment &&
             pg_strcasecmp(stmt->accessMethod, DEFAULT_HASH_INDEX_TYPE) == 0) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
-                            errmsg("Hash index does not support when segment = on.")));    
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                            errmsg("Hash index does not support when segment = on.")));
         }
     }
 
@@ -5429,11 +5429,11 @@ void transformRuleStmt(RuleStmt* stmt, const char* queryString, List** actions, 
                 case CMD_UTILITY:
                     if (has_old)
                         ereport(ERROR,
-                            (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), 
+                            (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                             errmsg("ON SELECT or UTILITY rule cannot use OLD")));
                     if (has_new)
                         ereport(ERROR,
-                            (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), 
+                            (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                             errmsg("ON SELECT or UTILITY rule cannot use NEW")));
                     break;
                 case CMD_UPDATE:
@@ -6352,7 +6352,7 @@ static void transformColumnType(CreateStmtContext* cxt, ColumnDef* column)
                 column->collOid = DEFAULT_COLLATION_OID;
                 column->collClause->collname = list_make1(makeString("default"));
                 if (!(cmd != NULL && RelationIsCUFormat(cxt->rel) && !CStoreSupportATCmd(cmd->subtype))) {
-                    ereport(WARNING, 
+                    ereport(WARNING,
                            (errmsg("Invalid collation for column %s detected. default value set", column->colname)));
                 }
             }
@@ -7066,7 +7066,7 @@ static void CheckSliceValue(CreateStmtContext *cxt, CreateStmt *stmt)
                 def->boundary = transformRangePartitionValueInternal(cxt->pstate, def->boundary, true, true, false);
                 break;
             }
-            
+
             case T_RangePartitionStartEndDefState: {
                 RangePartitionStartEndDefState *def = (RangePartitionStartEndDefState *)slice;
                 def->startValue = transformRangePartitionValueInternal(cxt->pstate, def->startValue, true, true, false);
@@ -7096,7 +7096,7 @@ static void CheckSliceValue(CreateStmtContext *cxt, CreateStmt *stmt)
     }
 }
 
-static void TransformListDistributionValue(ParseState* pstate, Node** listDistDef, bool needCheck) 
+static void TransformListDistributionValue(ParseState* pstate, Node** listDistDef, bool needCheck)
 {
     *listDistDef = (Node *)transformRangePartitionValueInternal(
         pstate, (List *)*listDistDef, needCheck, true, false);
@@ -7385,7 +7385,7 @@ static void checkCGinBtreeIndexCompatible(IndexStmt* stmt)
         }
     }
 }
-    
+
 static Node* transformListPartitionRowExpr(ParseState* pstate, RowExpr* rowexpr)
 {
     Node* con = NULL;
@@ -7487,7 +7487,7 @@ void transformPartitionValue(ParseState* pstate, Node* rangePartDef, bool needCh
     }
 }
 
-List* transformRangePartitionValueInternal(ParseState* pstate, List* boundary, bool needCheck, bool needFree, 
+List* transformRangePartitionValueInternal(ParseState* pstate, List* boundary, bool needCheck, bool needFree,
     bool isPartition)
 {
     List* newMaxValueList = NIL;
@@ -7569,7 +7569,7 @@ Node* transformIntoConst(ParseState* pstate, ParseExprKind exprKind, Node* maxEl
                         errmsg("%s key value must be const or const-evaluable expression",
                             (isPartition ? "partition" : "distribution"))));
             }
-            
+
         } break;
 #endif
         default: {
@@ -8398,7 +8398,7 @@ static List* divide_start_end_every_internal(ParseState* pstate, char* partName,
                         partTypeName, MAX_PARTITION_NUM)));
         }
 
-        /* compute curpnt + everyval, but if curpnt + everyVal > endVal, we use endVal instead, 
+        /* compute curpnt + everyval, but if curpnt + everyVal > endVal, we use endVal instead,
          * so we can make sure that pnt <= endVal */
         if (!CheckStepInRange(pstate, curpnt, endVal, everyVal, attr)) {
             pnt = (Const*)copyObject(endVal);
@@ -8443,8 +8443,8 @@ static List* divide_start_end_every_internal(ParseState* pstate, char* partName,
                 if (!DatumGetBool(res))
                     ereport(ERROR,
                         (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                            errmsg((isPartition ? 
-                                "ambiguous partition rule is raised by EVERY parameter in partition \"%s\"." : 
+                            errmsg((isPartition ?
+                                "ambiguous partition rule is raised by EVERY parameter in partition \"%s\"." :
                                 "ambiguous distribution rule is raised by EVERY parameter in slice \"%s\"."),
                                 partName)));
             }
@@ -8479,7 +8479,7 @@ static List* divide_start_end_every_internal(ParseState* pstate, char* partName,
     return result;
 }
 
-template <bool isTimestampz> void CheckTIMESTAMPISFinite(Const* startVal, Const* endVal, char* partName) 
+template <bool isTimestampz> void CheckTIMESTAMPISFinite(Const* startVal, Const* endVal, char* partName)
 {
     if (isTimestampz) {
         TimestampTz t1 = DatumGetTimestampTz(startVal->constvalue);
@@ -8740,9 +8740,9 @@ List* transformRangePartStartEndStmt(ParseState* pstate, List* partitionList, Li
     if (pos->length != 1) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                errmsg((isPartition ? "partitioned table has too many partition keys." : 
+                errmsg((isPartition ? "partitioned table has too many partition keys." :
                     "distributed table has too many distribution keys.")),
-                errhint((isPartition ? "start/end syntax requires a partitioned table with only one partition key." : 
+                errhint((isPartition ? "start/end syntax requires a partitioned table with only one partition key." :
                     "start/end syntax requires a distributed table with only one distribution key."))));
     }
 
@@ -8763,9 +8763,9 @@ List* transformRangePartStartEndStmt(ParseState* pstate, List* partitionList, Li
             (defState->everyValue && defState->everyValue->length != 1))
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                    errmsg((isPartition ? "too many partition keys for partition \"%s\"." : 
+                    errmsg((isPartition ? "too many partition keys for partition \"%s\"." :
                         "too many distribution keys for slice \"%s\"."), defState->partitionName),
-                            errhint(isPartition ? "only one partition key is allowed in start/end clause." : 
+                            errhint(isPartition ? "only one partition key is allowed in start/end clause." :
                                 "only one distribution key is allowed in start/end clause.")));
     }
 
@@ -8967,21 +8967,21 @@ List* transformRangePartStartEndStmt(ParseState* pstate, List* partitionList, Li
             if (startVal->ismaxvalue)
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                        errmsg("start value can not be MAXVALUE for %s \"%s\".", 
+                        errmsg("start value can not be MAXVALUE for %s \"%s\".",
                             partTypeName, defState->partitionName)));
 
             if (partitonKeyCompare(&startVal, &endVal, 1) >= 0)
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
                         errmsg(
-                            "start value must be less than end value for %s \"%s\".", 
+                            "start value must be less than end value for %s \"%s\".",
                             partTypeName, defState->partitionName)));
 
             if (lastVal != NULL) {
                 if (lastVal->ismaxvalue)
                     ereport(ERROR,
                         (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                            errmsg("%s \"%s\" is not allowed behind MAXVALUE.", 
+                            errmsg("%s \"%s\" is not allowed behind MAXVALUE.",
                                 partTypeName, defState->partitionName)));
 
                 kc = partitonKeyCompare(&lastVal, &startVal, 1);
@@ -9070,14 +9070,14 @@ List* transformRangePartStartEndStmt(ParseState* pstate, List* partitionList, Li
             if (startVal->ismaxvalue)
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                        errmsg("start value can not be MAXVALUE for %s \"%s\".", 
+                        errmsg("start value can not be MAXVALUE for %s \"%s\".",
                             partTypeName, defState->partitionName)));
 
             if (lastVal != NULL) {
                 if (lastVal->ismaxvalue)
                     ereport(ERROR,
                         (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                            errmsg("%s \"%s\" is not allowed behind MAXVALUE.", 
+                            errmsg("%s \"%s\" is not allowed behind MAXVALUE.",
                                 partTypeName, defState->partitionName)));
 
                 kc = partitonKeyCompare(&lastVal, &startVal, 1);
@@ -9141,7 +9141,7 @@ List* transformRangePartStartEndStmt(ParseState* pstate, List* partitionList, Li
                 if (lastVal->ismaxvalue)
                     ereport(ERROR,
                         (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                            errmsg("%s \"%s\" is not allowed behind MAXVALUE.", 
+                            errmsg("%s \"%s\" is not allowed behind MAXVALUE.",
                                 partTypeName, defState->partitionName)));
 
                 if (partitonKeyCompare(&lastVal, &endVal, 1) >= 0) {
@@ -9178,7 +9178,7 @@ List* transformRangePartStartEndStmt(ParseState* pstate, List* partitionList, Li
             totalPart++;
 
             if (lastVal != NULL) {
-                pfree_ext(lastVal); 
+                pfree_ext(lastVal);
             }
             lastVal = endVal;
             startVal = NULL;
@@ -9567,7 +9567,7 @@ static void TransformModifyColumnDatatype(CreateStmtContext* cxt, AlterTableCmd*
                 errdetail("cannot modify or change column to type '%s'", tname)));
         }
     }
- 
+
     /* can NOT change column to an existed set data type */
     Type tup = LookupTypeName(cxt->pstate, def->typname, NULL);
     if (HeapTupleIsValid(tup)) {
@@ -9580,7 +9580,7 @@ static void TransformModifyColumnDatatype(CreateStmtContext* cxt, AlterTableCmd*
         }
         ReleaseSysCache(tup);
     }
- 
+
     /* Do necessary work on the column type declaration. But for set type,
      * no need to check before because the type has not created yet.
      */
@@ -9592,7 +9592,7 @@ static void TransformModifyColumnDatatype(CreateStmtContext* cxt, AlterTableCmd*
 #endif
     }
 }
- 
+
 static void DropModifyColumnAutoIncrement(CreateStmtContext* cxt, Relation rel, const char* colname)
 {
     AttrNumber attnum = get_attnum(rel->rd_id, colname);
@@ -9613,7 +9613,7 @@ static void DropModifyColumnAutoIncrement(CreateStmtContext* cxt, Relation rel, 
     drop->purge = false;
     cxt->alist = lappend(cxt->alist, drop);
 }
- 
+
 static void TransformModifyColumndef(CreateStmtContext* cxt, AlterTableCmd* cmd)
 {
     ColumnDef *def = (ColumnDef *)cmd->def;

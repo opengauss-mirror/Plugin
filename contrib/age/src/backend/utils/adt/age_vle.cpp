@@ -144,7 +144,7 @@ typedef struct VLE_local_context
     int64 vle_grammar_node_id;     /* the unique VLE grammar assigned node id */
     bool use_cache;                /* are we using VLE_local_context cache */
     struct VLE_local_context *next;  /* the next chained VLE_local_context */
-    bool is_dirty;                 /* is this VLE context reusable */    
+    bool is_dirty;                 /* is this VLE context reusable */
 } VLE_local_context;
 
 /*
@@ -2333,7 +2333,7 @@ Datum age_materialize_vle_edges_arr(PG_FUNCTION_ARGS)
         agtv_value = push_agtype_value(&parse_state, WAGT_END_ARRAY, NULL);
         agtv_value->type = AGTV_ARRAY;
         PG_RETURN_POINTER(agtype_value_to_agtype(agtv_value));
-      
+
     }else{
         Datum	   *args_res;
         bool	   *nulls_res;
@@ -2585,9 +2585,9 @@ Datum age_match_vle_terminal_edge_arr(PG_FUNCTION_ARGS)
         elems = parse_state->cont_val.val.array.elems;
         num_elems = parse_state->cont_val.val.array.num_elems;
 
-        // 
+        //
         start = elems[0].val.object.pairs[2].value.val.int_value;
-    
+
         end = elems[num_elems-1].val.object.pairs[3].value.val.int_value;
 
         /* get the gida array size */
@@ -2616,7 +2616,7 @@ Datum age_match_vle_terminal_edge_arr(PG_FUNCTION_ARGS)
 
         agtv_start = get_ith_agtype_value_from_container(&(DATUM_GET_AGTYPE_P((args_res[0])))->root, 0);
         agtv_end = get_ith_agtype_value_from_container(&(DATUM_GET_AGTYPE_P((args_res[mynargs-1])))->root, 0);
-        
+
         start = agtv_start->val.object.pairs[2].value.val.int_value;
         end = agtv_end->val.object.pairs[3].value.val.int_value;
 
@@ -2682,7 +2682,7 @@ Datum age_match_vle_terminal_edge_arr(PG_FUNCTION_ARGS)
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
              errmsg("match_vle_terminal_edge() arguement 2 must be an agtype integer or a graphid")));
     }
-  
+
     if( start== vsid && veid == end ){
         ereport(NOTICE,
                 (errmsg(" start: " INT64_FORMAT " end: " INT64_FORMAT
@@ -3024,7 +3024,7 @@ Datum _ag_enforce_edge_uniqueness(PG_FUNCTION_ARGS)
 
             for (int i = 0 ; i< mynargs; i ++)   {
                 agtype_value *   agtv_edge = get_ith_agtype_value_from_container(&(DATUM_GET_AGTYPE_P((args_res[i])))->root, 0);
-            
+
                 int64 *value = NULL;
                 bool found = false;
                 graphid edge_id = 0;

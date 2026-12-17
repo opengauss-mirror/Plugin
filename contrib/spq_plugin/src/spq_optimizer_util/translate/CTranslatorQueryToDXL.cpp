@@ -115,7 +115,7 @@ CTranslatorQueryToDXL::CTranslatorQueryToDXL(
 	// SPQDB_94_MERGE_FIXME: WITH CHECK OPTION views are not supported yet.
 	// I'm not sure what would be needed to support them; maybe need to
 	// just pass through the withCheckOptions to the ModifyTable / DML node?
-	// TODO SPQ 
+	// TODO SPQ
 	/*if (query->withCheckOptions)
 	{
 		SPQOS_RAISE(spqdxl::ExmaDXL, spqdxl::ExmiQuery2DXLUnsupportedFeature,
@@ -2260,7 +2260,7 @@ CTranslatorQueryToDXL::IsDuplicateDqaArg(List *dqa_list, Aggref *aggref)
 //---------------------------------------------------------------------------
 CDXLNode *
 CTranslatorQueryToDXL::TranslateGroupingSets(
-	FromExpr *from_expr, List *target_list, List *group_clause, List *grouping_set, 
+	FromExpr *from_expr, List *target_list, List *group_clause, List *grouping_set,
 	BOOL has_aggs, IntToUlongMap *sort_grpref_to_colid_mapping,
 	IntToUlongMap *output_attno_to_colid_mapping)
 {

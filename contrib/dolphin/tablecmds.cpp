@@ -2109,7 +2109,7 @@ static void FetchSliceReftableOid(CreateStmt* stmt, Oid namespaceId)
 }
 
 
-/* 
+/*
  * mysql can delete the index directly when index is an unique index,
  * but openguass cannot do it due to the constraint depent on index
  * so here we use constraint oid replace index oid here
@@ -3824,9 +3824,9 @@ ObjectAddresses* PreCheckforRemoveRelation(DropStmt* drop, StringInfo tmp_queryS
                 (errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION),
                     errmsg("%s is redistributing, please retry later.", delrel->rd_rel->relname.data)));
         }
-          
+
 #ifdef DOLPHIN
-        /* 
+        /*
         * check if the relation column type is enum
         */
         Oid typId;
@@ -3850,7 +3850,7 @@ ObjectAddresses* PreCheckforRemoveRelation(DropStmt* drop, StringInfo tmp_queryS
             typeForm = (Form_pg_type)GETSTRUCT(tuple);
             nsName = get_namespace_name(typeForm->typnamespace);
             colTypename = NameStr(typeForm->typname);
-            
+
             if (type_is_enum(typId) && strstr(colTypename, "anonymous_enum"))  {
                 RemoveTypeById(typId);
             }
@@ -3859,7 +3859,7 @@ ObjectAddresses* PreCheckforRemoveRelation(DropStmt* drop, StringInfo tmp_queryS
 #endif
         if (delrel != NULL) {
             relation_close(delrel, NoLock);
-        }        
+        }
         /* OK, we're ready to delete this one */
         obj.classId = RelationRelationId;
         obj.objectId = relOid;
@@ -8639,11 +8639,11 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
     }
 #ifdef DOLPHIN
     /*
-     *    Here, we check if the alter column type cmd, 
+     *    Here, we check if the alter column type cmd,
      *    if the original column type is enum type,
      *    we store it and drop it after all finished
      */
-    
+
     ListCell* lc = NULL;
     List* enumOidList = NIL;
     AlterTableOptions *tableOptions = (AlterTableOptions*)palloc0(sizeof(AlterTableOptions));
@@ -8698,7 +8698,7 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
         overridePath = GetOverrideSearchPath(CurrentMemoryContext);
         overridePath->schemas = lcons_oid(namespaceId, overridePath->schemas);
         PushOverrideSearchPath(overridePath);
-        
+
 
         /* copy the original function RemovePartitioning operation  */
         if (cmd->subtype == AT_RemovePartitioning) {
@@ -8718,7 +8718,7 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
             int i = 0;
             if (plist) {
                 array_len += list_length(plist);
-            } 
+            }
             tmp_ary = (Datum*)palloc(array_len * sizeof(Datum));
             tmp_ary[0] = CStringGetTextDatum(cmd->name);
             foreach(pcell, plist) {
@@ -8739,7 +8739,7 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
             int i = 0;
             if (plist) {
                 array_len += list_length(plist);
-            } 
+            }
             tmp_ary = (Datum*)palloc(array_len * sizeof(Datum));
             tmp_ary[0] = CStringGetTextDatum(get_rel_name(relid));
             foreach(pcell, plist) {
@@ -8753,7 +8753,7 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
         }
 
         PopOverrideSearchPath();
-    } 
+    }
 #endif
 }
 
@@ -9036,7 +9036,7 @@ static void ATController(AlterTableStmt *parsetree, Relation rel, List* cmds, bo
             UnlockRelation(rel, AccessExclusiveLock);
         }
     }
-    
+
 #ifdef PGXC
     /* Invalidate cache for redistributed relation */
     if (doRedistribute) {
@@ -15046,7 +15046,7 @@ static bool check_for_column_name_collision(Relation rel, const char* colname, b
 #ifdef DOLPHIN
     char* concopy = pstrdup(colname);
     attTuple = SearchSysCache2(ATTNAME, ObjectIdGetDatum(RelationGetRelid(rel)), PointerGetDatum(concopy));
-#else 
+#else
     attTuple = SearchSysCache2(ATTNAME, ObjectIdGetDatum(RelationGetRelid(rel)), PointerGetDatum(colname));
 #endif
     if (!HeapTupleIsValid(attTuple))
@@ -22329,7 +22329,7 @@ static void ATExecSetTableSpaceForPartitionP3(Oid tableOid, Oid partOid, Oid new
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
- 
+
     Oid index_rel_oid = rel->rd_id;
     Oid part_rel_oid = partRel->rd_partHeapOid;
 
@@ -22567,7 +22567,7 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
- 
+
     Oid rel_id = rel->rd_id;
     relation_close(rel, NoLock);
 
@@ -23081,7 +23081,7 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
                 } else {
                     smgrextend(dest->rd_smgr, forkNum, dest_blkno, bufToWrite, false);
                 }
-                
+
             }
         }
 
@@ -26052,7 +26052,7 @@ List* GetPartitionkeyPos(List* partitionkeys, List* schema, bool* partkeyIsFunc)
             /* find the column that has the same name as the partitionkey */
 #ifdef DOLPHIN
             if (!strcasecmp(partitonkey_name, schema_def->colname)) {
-#else 
+#else
             if (!strcmp(partitonkey_name, schema_def->colname)) {
 #endif
                 /*
@@ -32187,7 +32187,7 @@ static void ATExecReorganizePartition(Relation partTableRel, AlterTableCmd* cmd)
                 (errcode(ERRCODE_UNDEFINED_TABLE),
                     lfirst(cell) != NULL
                         ? errmsg("reorganize partition \"%s\" does not exist.", partName)
-                        : errmsg("reorganize partition does not exist.")));            
+                        : errmsg("reorganize partition does not exist.")));
         }
         /* check local index 'usable' state */
         if (!checkPartitionLocalIndexesUsable(srcPartOid)) {
@@ -32361,7 +32361,7 @@ static void ATExecReorganizePartition(Relation partTableRel, AlterTableCmd* cmd)
             CheckPartitionValueConflictForAddPartition(partTableRel, (Node*)lfirst(cell), partkeyIsFunc);
             /* check constraint for subpartition */
             CheckSubpartitionForAddPartition(partTableRel, (Node*)lfirst(cell));
-        } 
+        }
     }
 
     // check dest partitions name not existing

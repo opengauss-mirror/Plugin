@@ -2412,7 +2412,7 @@ void parallel_setop(PlannerInfo* root, Plan* plan, bool isunionall)
 
 /*
  * @Description: After the sublink is pulled, the can_push flag of the
- *      parent query and subquery changes and needs to be re-marked. 
+ *      parent query and subquery changes and needs to be re-marked.
  *
  * @in parent - Parent query.
  * @in child - Child query.
@@ -2456,7 +2456,7 @@ bool check_base_rel_in_fromlist(Query *parse, Node *jtnode)
         {
             return check_base_rel_in_fromlist(parse, (Node *) lfirst(lc));
         }
-        
+
     } else if (IsA(jtnode, JoinExpr)) {
         JoinExpr *j = (JoinExpr *) jtnode;
         bool left_has_base_rel = false;
@@ -2471,7 +2471,7 @@ bool check_base_rel_in_fromlist(Query *parse, Node *jtnode)
                 (errmodule(MOD_OPT),
                  errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                  errmsg("unrecognized node type: %d", (int) nodeTag(jtnode))));
-        
+
         return false;
     }
 
@@ -2499,7 +2499,7 @@ UNIONALL_SHIPPING_TYPE precheck_shipping_union_all(Query *subquery, Node *setOp)
 
         if (larg_shippihg_state == rarg_shippihg_state) {
             return (larg_shippihg_state == SHIPPING_ALL) ? SHIPPING_ALL : SHIPPING_NONE;
-            
+
         } else {
             return SHIPPING_PARTIAL;
         }

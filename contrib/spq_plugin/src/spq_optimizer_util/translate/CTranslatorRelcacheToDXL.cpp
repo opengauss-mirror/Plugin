@@ -753,8 +753,8 @@ CTranslatorRelcacheToDXL::RetrieveRel(CMemoryPool *mp, CMDAccessor *md_accessor,
 								doesn't really make use of the logerrors value.
 								In case of converting the DXL returned from to
 								PlanStmt, currently the code looks up the information
-								from catalog and fill in the required values into the ExternalScan 
-		
+								from catalog and fill in the required values into the ExternalScan
+
 	}
 	else*/
 	{
@@ -1189,7 +1189,7 @@ CTranslatorRelcacheToDXL::RetrieveIndex(CMemoryPool *mp,
 		{
 			index_type = IMDIndex::EmdindGist;
 		}
-		//else if (BITMAP_AM_OID == index_rel->rd_rel->relam) 
+		//else if (BITMAP_AM_OID == index_rel->rd_rel->relam)
 		{
 			//index_type = IMDIndex::EmdindBitmap;
 		}
@@ -1285,7 +1285,7 @@ LogicalIndexInfo *
 CTranslatorRelcacheToDXL::LookupLogicalIndexById(
 	LogicalIndexes *logical_indexes, OID oid)
 {
-	// TODO spq 
+	// TODO spq
 	/*SPQOS_ASSERT(NULL != logical_indexes &&
 				0 <= logical_indexes->numLogicalIndexes);
 

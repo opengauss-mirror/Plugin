@@ -186,4 +186,3 @@ CParseHandlerTableShareScan::EndElement
 }
 
 // EOF
-

@@ -210,7 +210,7 @@ char *ConstructObjectGrantSQL(AclItem *aclItem, char *objectType, ShowGrantState
     size_t ddlLength = sizeof(DDL_RIGHT) / sizeof(priv_map);
     size_t aclOptionLength = sizeof(ACl_OPTION_CHARS) / sizeof(priv_map);
     size_t length = ACLMODE_FOR_DDL(privs) ? ddlLength : aclOptionLength;
-    
+
     StringInfo noGrantOptionStr = makeStringInfo();
     StringInfo grantOptionStr = makeStringInfo();
     for (size_t i = 0; i < length; i++) {

@@ -184,7 +184,7 @@ static bool IsSatisfySimpleSelfUpdateModeType(ParseState* pstate, Node* node, co
     if (!node) {
         return false;
     }
-    
+
     switch (nodeTag(node)) {
         case T_Param: {
             Param* param = (Param*)node;
@@ -324,7 +324,7 @@ static TargetEntry* TransformSimpleArithmeticOper(ParseState* pstate, ResTarget*
     if (!IsSimpleUpdateExprTargetOid(targetColOid)) {
         return nullptr;
     }
-    
+
     /*
      * When the target column is INT8, if there are nodes with INT8, the optimization path can be used directly.
      * otherwise, it is better to use the compatibility path.
@@ -338,7 +338,7 @@ static TargetEntry* TransformSimpleArithmeticOper(ParseState* pstate, ResTarget*
         if (unlikely(!opExpr)) {
             return nullptr;
         }
-        
+
         return makeTargetEntry((Expr*)opExpr, (AttrNumber)pstate->p_next_resno++, (char*)colName, false);
     }
 }
@@ -829,7 +829,7 @@ Expr* transformAssignedExpr(ParseState* pstate, Expr* expr, ParseExprKind exprKi
             }
         }
         if (expr == NULL) {
-            bool invalid_encrypted_column = 
+            bool invalid_encrypted_column =
                 ((attrtype == BYTEAWITHOUTORDERWITHEQUALCOLOID || attrtype == BYTEAWITHOUTORDERCOLOID) &&
                 coerce_to_target_type(pstate, orig_expr, type_id, attrtypmod, -1, COERCION_ASSIGNMENT,
                     COERCE_IMPLICIT_CAST, NULL, NULL, -1));
@@ -1679,7 +1679,7 @@ static List* ExpandRowReference(ParseState* pstate, Node* expr, bool targetlist)
 
     if (unlikely(tupleDesc == NULL)) {
         ereport(ERROR,
-            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("tupleDesc should not be null")));
     }
 
@@ -1744,9 +1744,9 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
 
     if (attnum == InvalidAttrNumber) {
         /* Whole-row reference to an RTE, so expand the known fields */
-        List *names = NIL; 
+        List *names = NIL;
         List *vars = NIL;
-        ListCell *lname = NULL; 
+        ListCell *lname = NULL;
         ListCell *lvar = NULL;
         int i;
 
@@ -1788,7 +1788,7 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
                     (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                         errmsg("subquery %s does not have attribute %d", rte->eref->aliasname, attnum)));
                 break; /* suppress the static check warmings */
-            }    
+            }
             expr = (Node*)ste->expr;
             if (IsA(expr, Var)) {
                 /*
@@ -1842,7 +1842,7 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
                         (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                             errmsg("subquery %s does not have attribute %d", rte->eref->aliasname, attnum)));
                     break; /* suppress the static check warmings */
-                }    
+                }
                 expr = (Node*)ste->expr;
                 if (IsA(expr, Var)) {
                     /*
@@ -1997,7 +1997,7 @@ static int FigureColnameInternal(Node* node, char** name)
             securec_check_ss(rc, "\0", "\0");
             *name = colname;
             return 1;
-        } break;    
+        } break;
         case T_TypeCast:
             strength = FigureColnameInternal(((TypeCast*)node)->arg, name);
             if (strength <= 1) {

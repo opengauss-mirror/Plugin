@@ -290,7 +290,7 @@ static void ProcessStr(TupleDesc tupdesc, Datum* values, bool* nulls, char** ptr
     for (i = 0; i < nColumns; i++) {
         Oid columnType = tupdesc->attrs[i].atttypid;
         char* columnData = NULL;
-    
+
         /* Ignore dropped columns in datatype, but fill with nulls */
         if (tupdesc->attrs[i].attisdropped) {
             values[i] = (Datum)0;
@@ -1246,7 +1246,7 @@ Datum record_eq(PG_FUNCTION_ARGS)
         if (!HeapTupleIsValid(tup)) {
             ereport(ERROR, (errmsg("could not identify an equality operator for type %s and %s", format_type_be(attr1.atttypid), format_type_be(attr2.atttypid))));
         }
-        
+
         Oid actualArgTypes[2];
         Oid declaredArgTypes[2];
         actualArgTypes[0] = attr1.atttypid;
@@ -1256,7 +1256,7 @@ Datum record_eq(PG_FUNCTION_ARGS)
         declaredArgTypes[0] = opform->oprleft;
         declaredArgTypes[1] = opform->oprright;
         ReleaseSysCache(tup);
-        
+
         Node *arg1 = (Node*)makeConst(attr1.atttypid, attr1.atttypmod, attr1.attcollation, attr1.attlen, values1[i1], false, attr1.attbyval);
         Node *arg2 = (Node*)makeConst(attr2.atttypid, attr2.atttypmod, attr2.attcollation, attr2.attlen, values2[i2], false, attr2.attbyval);
         List *args = list_make2(arg1, arg2);
@@ -1341,7 +1341,7 @@ Datum record_eq(PG_FUNCTION_ARGS)
      * mismatch.  (We do not report such mismatch if we found unequal column
      * values; is that a feature or a bug?)
      */
-    if (result 
+    if (result
 #ifdef DOLPHIN
         && !hasNull
 #endif

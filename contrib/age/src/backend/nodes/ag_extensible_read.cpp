@@ -1034,7 +1034,7 @@ static Bitmapset* _readBitmapset(void)
         ereport(ERROR,
             (errcode(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), errmsg("unrecognized token: \"%.*s\"", length, token)));
     }
-    
+
     for (;;) {
         int val;
         char* endptr = NULL;
@@ -1103,7 +1103,7 @@ static uint64* _readUint64Array(int arrayLen)
         ereport(ERROR,
             (errcode(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), errmsg("unrecognized token: \"%.*s\"", length, token)));
     }
-    
+
     for (int index = 0;;) {
         uint64 val;
         char* endptr = NULL;
@@ -1763,11 +1763,11 @@ static Query* _readQuery(void)
     IF_EXIST(isReplace) {
         READ_BOOL_FIELD(isReplace);
     }
-    
+
     IF_EXIST(rightRefState) {
         local_node->rightRefState = _readRightRefStateWrap(local_node);
     }
-	
+
     IF_EXIST(indexhintList) {
         READ_NODE_FIELD(indexhintList);
     }
@@ -3554,7 +3554,7 @@ static RangeTblEntry* _readRangeTblEntry(void)
                  * 2. Get oid through relnamespace and relname is not reliable as this messages stored in nodes will not
                  * update properly, like nodes messages in pg_rewrite for views.
                  */
-#ifdef ENABLE_MULTIPLE_NODES                 
+#ifdef ENABLE_MULTIPLE_NODES
                 if (!IS_PGXC_COORDINATOR && !isRestoreMode) {
                     Oid relid = InvalidOid;
                     if (!OidIsValid(deltaRelId) && relname != NULL && relnamespace != NULL) {
@@ -3570,7 +3570,7 @@ static RangeTblEntry* _readRangeTblEntry(void)
                         local_node->relid = relid;
                     }
                 }
-#endif                
+#endif
             }
 
             break;
@@ -4624,7 +4624,7 @@ static SliceBoundary* _readSliceBoundary(void)
     READ_INT_FIELD(nodeIdx);
     READ_INT_FIELD(len);
 
-    
+
     token = pg_strtok(&length); /* skip ":boundary" */
     token = pg_strtok(&length); /* skip "(" */
     for (int i = 0; i < local_node->len; i++) {
@@ -4936,7 +4936,7 @@ static Material* _readMaterial(Material* local_node)
     _readPlan(&local_node->plan);
     READ_BOOL_FIELD(materialize_all);
     read_mem_info(&local_node->mem_info);
-#ifdef USE_SPQ   
+#ifdef USE_SPQ
     IF_EXIST (spq_strict) {
         READ_BOOL_FIELD(spq_strict);
     }
@@ -5311,13 +5311,13 @@ static SpqSeqScan* _readSpqSeqScan(void)
 {
     READ_LOCALS_NO_FIELDS(SpqSeqScan);
     READ_TEMP_LOCALS();
- 
+
     _readScan(&local_node->scan);
     READ_BOOL_FIELD(isFullTableScan);
     READ_BOOL_FIELD(isAdaptiveScan);
     READ_BOOL_FIELD(isDirectRead);
     READ_UINT_FIELD(DirectReadBlkNum);
- 
+
     READ_END();
 }
 
@@ -5359,7 +5359,7 @@ static AssertOp* _readAssertOp(void)
     READ_NODE_FIELD(errmessage);
     READ_END();
 }
- 
+
 static ShareInputScan* _readShareInputScan(void)
 {
     READ_LOCALS(ShareInputScan);
@@ -5369,16 +5369,16 @@ static ShareInputScan* _readShareInputScan(void)
     READ_INT_FIELD(this_slice_id);
     READ_INT_FIELD(nconsumers);
     _readPlan(&local_node->scan.plan);
- 
+
     READ_END();
 }
- 
+
 static Sequence* _readSequence(void)
 {
     READ_LOCALS(Sequence);
     _readPlan(&local_node->plan);
     READ_NODE_FIELD(subplans);
- 
+
     READ_END();
 }
 
@@ -6979,7 +6979,7 @@ static AutoIncrement* _readAutoIncrement()
     READ_NODE_FIELD(expr);
     READ_OID_FIELD(autoincin_funcid);
     READ_OID_FIELD(autoincout_funcid);
- 
+
     READ_DONE();
 }
 
@@ -7366,7 +7366,7 @@ Node* parseNodeString_AG(void)
     }  else if (MATCH("SORTGROUP", 9)) {
         return_value = _readSortGroup(NULL);
     } else if (MATCH("SORTBY", 6)) {
-        return_value = _readSortBy(NULL);  
+        return_value = _readSortBy(NULL);
     } else if (MATCH("A_CONST", 7)) {
         return_value = _readAConst(NULL);
     } else if (MATCH("UNIQUE", 6)) {
@@ -7640,9 +7640,9 @@ Node* parseNodeString_AG(void)
     } else if (MATCH("DROPMATVIEWLOG", 14)) {
         return_value = _readDropMatViewLogStmt();
     } else if (MATCH("PLDEBUG_VARIABLE", 16)) {
-        return_value = _readPLDebug_variable(); 
+        return_value = _readPLDebug_variable();
     } else if (MATCH("PLDEBUG_BREAKPOINT", 18)) {
-        return_value = _readPLDebug_breakPoint(); 
+        return_value = _readPLDebug_breakPoint();
     } else if (MATCH("PLDEBUG_FRAME", 13)) {
         return_value = _readPLDebug_frame();
     } else if (MATCH("PLDEBUG_CODELINE", 16)) {

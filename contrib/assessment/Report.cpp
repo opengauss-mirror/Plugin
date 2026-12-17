@@ -147,7 +147,7 @@ bool CompatibilityTable::GenerateReport()
     if (fwrite(str.c_str(), 1, str.length(), fd) != str.length()) {
         return false;
     }
-    
+
     for (size_t index = 0; index < this->sqlCompatibilities.size(); index++) {
         string type;
         if ((index & 1) == 0) {

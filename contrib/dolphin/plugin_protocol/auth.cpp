@@ -155,7 +155,7 @@ int dolphin_conn_handshake(Port* port)
     pfree(challenge->auth_plugin_name);
     pfree(challenge->server_version_str);
     pfree(challenge);
-    
+
     // flush send buffer data to client
     pq_flush();
 
@@ -165,7 +165,7 @@ int dolphin_conn_handshake(Port* port)
         dolphin_comm_reset();
         return EOF;
     }
-    
+
     // read authreq packet
     network_mysqld_auth_request *authreq = read_login_request(buf, port);
 
@@ -178,7 +178,7 @@ int dolphin_conn_handshake(Port* port)
     temp_Conn_Mysql_Info->client_capabilities = authreq->client_capabilities;
     temp_Conn_Mysql_Info->charset = authreq->charset;
     temp_Conn_Mysql_Info->max_packet_size = authreq->max_packet_size;
-    
+
     port->user_name = authreq->username;
     // database_name must come from the GUC-configured physical database only.
     // authreq->schema is a B-compatibility "schema" concept mapped to search_path
@@ -282,9 +282,9 @@ void dophin_hba_authentication(Port *port)
     switch (port->hba->auth_method) {
         case uaReject: {
             char hostinfo[NI_MAXHOST];
-            /* 
+            /*
              * Audit user login
-             * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+             * it's unsafe to deal with plugins hooks as dynamic lib may be released
              */
             if (!(g_instance.status > NoShutdown) && user_login_hook) {
                 user_login_hook(port->database_name, port->user_name, false, true);
@@ -377,7 +377,7 @@ void dophin_hba_authentication(Port *port)
                 proc_exit(0);
             }
             if (status != STATUS_OK) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("failed in auth check, role:%s", port->user_name))); 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("failed in auth check, role:%s", port->user_name)));
             }
             break;
         }
@@ -548,7 +548,7 @@ static bool deserialize(const char*serialized_string, char*salt, char*digest, un
         securec_check(rc, "\0", "\0");
         num_parts++;
         token = strtok_r(NULL, "$", &saveptr);
-    }  
+    }
     *iterations = atol(parts[PARAMNUM_1]) * DEFAULTMULTIPLE;
     rc = strncpy_s(salt, SHA1_HASH_SIZE + 1, parts[PARAMNUM_2], DOLPHIN_CRYPT_SALT_LENGTH);
     securec_check(rc, "\0", "\0");
@@ -668,7 +668,7 @@ static int full_authenticate_mysql_caching_sha2_impl(const char* stored_password
 
     if (dq_getmessage(buf, 0) != STATUS_OK) {
         return STATUS_EOF;
-    }   
+    }
 
     /* Only secure transports carry a cleartext full-authentication response. */
     bool secure_transport = port->raddr.addr.ss_family == AF_UNIX;
@@ -789,7 +789,7 @@ int exec_mysql_password_auth(Port *port)
     char *stage2_hash;
 
     // 1.get rollpasswordext from pg_authid
-    
+
     /* Get role info from pg_authid */
     HeapTuple roleTup = SearchSysCache1(AUTHNAME, PointerGetDatum(port->user_name));
     if (!HeapTupleIsValid(roleTup)) {
@@ -804,7 +804,7 @@ int exec_mysql_password_auth(Port *port)
             port->user_name, port->user_name, port->user_name)));
         goto release;
     }
-    stored_password = TextDatumGetCString(datum); 
+    stored_password = TextDatumGetCString(datum);
     // execute corresponding authentication
     if (stored_password[0] == '$') {
         char *cachedpassword = NULL;
@@ -866,7 +866,7 @@ int exec_mysql_password_auth(Port *port)
         rc = memcpy_s(scramble_password + AUTH_PLUGIN_DATA_LEN, SHA_DIGEST_LENGTH + 1,
                       stored_password_bytes, SHA_DIGEST_LENGTH);
         securec_check(rc, "", "");
-        scramble_password[AUTH_PLUGIN_DATA_LEN + SHA_DIGEST_LENGTH] = 0x00; 
+        scramble_password[AUTH_PLUGIN_DATA_LEN + SHA_DIGEST_LENGTH] = 0x00;
 
         sha1_scramble_password = TextDatumGetCString(DirectFunctionCall1(sha1,
             CStringGetByteaDatum(scramble_password, AUTH_PLUGIN_DATA_LEN + SHA_DIGEST_LENGTH)));

@@ -93,7 +93,7 @@ char* months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
 
 char* days[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", NULL};
 
-const char* unitnms[20] = {"year", "quarter", "month", "week", "day", "hour", "minute", "second", "microsecond", 
+const char* unitnms[20] = {"year", "quarter", "month", "week", "day", "hour", "minute", "second", "microsecond",
                            "year_month", "day_hour", "day_minute", "day_second", "hour_minute", "hour_second",
                            "minute_second", "day_microsecond", "hour_microsecond", "minute_microsecond", "second_microsecond"};
 
@@ -304,7 +304,7 @@ unsigned long long pow_of_10[20]=
 
 #define ZERO_DAY_PROCESS_MAP_SZIE 16
 
-ZeroDayProcessMap ZeroDayProcessMaps[ZERO_DAY_PROCESS_MAP_SZIE] = 
+ZeroDayProcessMap ZeroDayProcessMaps[ZERO_DAY_PROCESS_MAP_SZIE] =
 {
     {DTERR_ZERO_DATE, TIME_IN, STRICT_NO_ZERO_DAY, ERROR},
     {DTERR_ZERO_DATE, TIME_IN, STRICT_CAN_ZERO_DAY, WARNING},
@@ -320,7 +320,7 @@ ZeroDayProcessMap ZeroDayProcessMaps[ZERO_DAY_PROCESS_MAP_SZIE] =
     {DTERR_ZERO_MD, TIME_IN, STRICT_CAN_ZERO_DAY, ERROR},
     {DTERR_ZERO_MD, TIME_IN, NO_STRICT_NO_ZERO_DAY, WARNING},
     {DTERR_ZERO_MD, TIME_IN, NO_STRICT_CAN_ZERO_DAY, WARNING},
-    
+
     {DTERR_ZERO_MD, TEXT_TIME_EXPLICIT, STRICT_NO_ZERO_DAY, WARNING},
     {DTERR_ZERO_MD, TEXT_TIME_EXPLICIT, STRICT_CAN_ZERO_DAY, WARNING},
     {DTERR_ZERO_MD, TEXT_TIME_EXPLICIT, NO_STRICT_NO_ZERO_DAY, WARNING},
@@ -2369,13 +2369,13 @@ int ValidateTimeForBDatabase(bool timeIn24, struct pg_tm* tm, fsec_t* fsec)
 
     /* validate hour */
     if (timeIn24) {
-        if (tm->tm_hour < 0 || tm->tm_hour > HOURS_PER_DAY ||  
+        if (tm->tm_hour < 0 || tm->tm_hour > HOURS_PER_DAY ||
             (tm->tm_hour == HOURS_PER_DAY && (tm->tm_min > 0 || tm->tm_sec > 0 || *fsec > 0)))
             return DTERR_FIELD_OVERFLOW;
     } else {
         /* b format time type validation: range is in[-838, 838] */
-        if (tm->tm_hour >= B_FORMAT_TIME_BOUND || 
-                (tm->tm_hour == B_FORMAT_TIME_BOUND - 1 && tm->tm_min == MINS_PER_HOUR - 1 && 
+        if (tm->tm_hour >= B_FORMAT_TIME_BOUND ||
+                (tm->tm_hour == B_FORMAT_TIME_BOUND - 1 && tm->tm_min == MINS_PER_HOUR - 1 &&
                 tm->tm_sec == SECS_PER_MINUTE - 1 && *fsec)) {
             // we cannot throw execetion directly for some case,
             // for eample: function call or insert on non-restrict mode
@@ -2386,7 +2386,7 @@ int ValidateTimeForBDatabase(bool timeIn24, struct pg_tm* tm, fsec_t* fsec)
     return 0;
 }
 
-int ValidateDateForBDatabase(bool is2digits, struct pg_tm* tm, unsigned int date_flag) 
+int ValidateDateForBDatabase(bool is2digits, struct pg_tm* tm, unsigned int date_flag)
 {
     return ValidateDate(DTK_DATE_M, false, is2digits, false, false, tm, date_flag);
 }
@@ -2460,11 +2460,11 @@ static int ValidateDate(unsigned int fmask, bool isjulian, bool is2digits, bool 
         if (zero_cnt == 3 && !SQL_MODE_NO_ZERO_DATE()) {
             return 0;
         }
-        
+
         if (zero_cnt == 3) {
             return DTERR_ZERO_DATE;
         }
-        
+
         if (tm->tm_mon == 0 || tm->tm_mday == 0) {
             return DTERR_ZERO_MD;
         }
@@ -2492,15 +2492,15 @@ static int ValidateDate(unsigned int fmask, bool isjulian, bool is2digits, bool 
 
 #ifdef DOLPHIN
 static void DealIntervalMicrosec(double frac, fsec_t* fsec)
-{ 
+{
     while (frac >= 1) {
-        frac /= 10; 
+        frac /= 10;
     }
 #ifdef HAVE_INT64_TIMESTAMP
     *fsec += rint(frac * 1000000);
 #else
     *fsec += frac;
-#endif 
+#endif
 }
 #endif
 
@@ -2649,8 +2649,8 @@ static int DecodeTime(
         }
 #endif
     } else if (*cp == '.') {
-        /* opengauss: always assume mm:ss.sss is MINUTE TO SECOND 
-         * b database : always assume hh:mm:00.sss 
+        /* opengauss: always assume mm:ss.sss is MINUTE TO SECOND
+         * b database : always assume hh:mm:00.sss
          */
 #ifdef DOLPHIN
         if (range == (INTERVAL_MASK(YEAR) | INTERVAL_MASK(MONTH)) ||
@@ -2809,7 +2809,7 @@ static int DecodeTime(
                 range == (INTERVAL_MASK(MINUTE) | INTERVAL_MASK(SECOND) | INTERVAL_MASK(MICROSECOND)) ||
                 range == (INTERVAL_MASK(DAY) | INTERVAL_MASK(HOUR) | INTERVAL_MASK(MINUTE) | INTERVAL_MASK(SECOND)))
                 return DTERR_BAD_FORMAT;
-            
+
             *fsec = 0;
             if (range == (INTERVAL_MASK(HOUR) | INTERVAL_MASK(MINUTE) | INTERVAL_MASK(SECOND) |
                           INTERVAL_MASK(MICROSECOND)) ||
@@ -4070,7 +4070,7 @@ void DateTimeParseErrorWithFlag(int dterr, const char* str, const char* datatype
                 }
         }
     }
-    
+
     DateTimeParseErrorInternal(dterr, str, datatype, level);
 }
 
@@ -4391,7 +4391,7 @@ void EncodeDateTimeForBDatabase(struct pg_tm* tm, fsec_t fsec, bool print_tz, in
     Assert(tm->tm_mon >= 1 && tm->tm_mon <= MONTHS_PER_YEAR);
 #endif
 
-#ifdef DOLPHIN   
+#ifdef DOLPHIN
     if (style == USE_POSTGRES_DATES && tm->tm_year == 0  && tm->tm_mon == 0 && tm->tm_mday == 0) {
         style = USE_ISO_DATES;
     }
@@ -5542,7 +5542,7 @@ void NumericVar2lldiv(NumericVar *from, lldiv_t *to)
     }
 
     int int_remain_field = (from->weight >= 0) ? (from->weight + 1) : 0;
-    
+
     int i = 0;
     for (; int_remain_field > 0 && i < from->ndigits; --int_remain_field, ++i) {
         if (from->weight == DEC_DIGITS) {
@@ -5611,7 +5611,7 @@ static bool int8_to_tm(int64 int_val, struct pg_tm *tm, unsigned int date_flag, 
     if (date < TWO_DIGITS_YEAR_DATE_TWO)  // 1970-1999
         return false;
     if (date <= TWO_DIGITS_YEAR_DATE_THREE) {
-        date = (date + 19000000) * 1000000; 
+        date = (date + 19000000) * 1000000;
         goto decode_tm;
     }
 
@@ -5623,7 +5623,7 @@ static bool int8_to_tm(int64 int_val, struct pg_tm *tm, unsigned int date_flag, 
         return false;
 
     //now consider the case of xxxx-xx-xx xx:xx:xx
-    
+
     *date_type = DTK_DATE_TIME;
 
     if (date <= TWO_DIGITS_YEAR_DATETIME_ONE) { // 2069-12-31 23:59:59
@@ -5795,9 +5795,9 @@ bool CheckDateRange(const pg_tm *tm, bool not_zero_date, time_flags flags)
 
 /**
   @brief Check datetime, date, or normalized time (i.e. time without days) range.
-  
+
   @param tm variable to store datetime
-  
+
   @returns
    @retval true - success
    @retval false - error
@@ -5811,7 +5811,7 @@ bool CheckDatetimeRange(const pg_tm *tm, const fsec_t fsec, const int tm_type)
     return !(tm->tm_year > 9999 || tm->tm_mon > 12 || tm->tm_mday > 31 ||
              tm->tm_min > 59 || tm->tm_sec > 59 || fsec > 999999 ||
              (tm->tm_hour > (tm_type == DTK_TIME ? TIME_MAX_HOUR : 23)));
-            
+
 }
 
 /**
@@ -5898,7 +5898,7 @@ bool cstring_to_datetime(const char* str,  time_flags flags, int &tm_type, pg_tm
         tm_type = DTK_NONE;
         return false;
     }
-    
+
     /* This has to be changed if want to activate different timestamp formats */
     format_position = internal_format_positions;
 
@@ -6177,7 +6177,7 @@ bool datetime_add_nanoseconds_with_round(pg_tm *tm, fsec_t &fsec, int nano)
         return false;
 
     tm->tm_sec += 1;
-    
+
     Timestamp datetime;
     if (tm2timestamp(tm, fsec, NULL, &datetime) == -1) {
         return false;
@@ -6193,11 +6193,11 @@ bool datetime_add_nanoseconds_with_round(pg_tm *tm, fsec_t &fsec, int nano)
 
 /**
  * @brief Convert cstring to pg_tm with rounding
- * 
+ *
  * @param[in] expr cstring to parse
  * @param[in] tm pg_tm to store the result of datetime
  * @param[in] fsec variable to store the result of microsecond
- * 
+ *
  * @return
  *  @retval true - success
  *  @retval false - error
@@ -6207,7 +6207,7 @@ bool cstring_to_tm(const char *expr, pg_tm *tm, fsec_t &fsec, int &tm_type, int*
     int nano = 0;
     bool warnings = false;
     bool null_func_result = false;
-    if (!cstring_to_datetime(expr, TIME_NO_ZERO_DATE, tm_type, tm, fsec, nano, 
+    if (!cstring_to_datetime(expr, TIME_NO_ZERO_DATE, tm_type, tm, fsec, nano,
                              warnings, &null_func_result, tzp, invalid_tz) ||
         !datetime_add_nanoseconds_with_round(tm, fsec, nano)) {
             return false;

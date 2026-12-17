@@ -4019,7 +4019,7 @@ Datum numeric_avg_accum_numeric(PG_FUNCTION_ARGS)
 {
     NumericAggState *state;
     state = PG_ARGISNULL(0) ? NULL : (NumericAggState *) PG_GETARG_POINTER(0);
- 
+
     if (!PG_ARGISNULL(1)) {
         /* Create the state data when we see the first non-null input. */
         if (state == NULL) {
@@ -4348,7 +4348,7 @@ static Numeric numeric_stddev_internal_numeric(NumericAggState* state, bool vari
     init_var(&vN);
     init_var(&vsumX);
     init_var(&vsumX2);
- 
+
     int8_to_numericvar(state->N, &vN);
     /*
      * Sample stddev and variance are undefined when N <= 1; population stddev
@@ -5700,7 +5700,7 @@ static void apply_typmod(NumericVar* var, int32 typmod)
     scale = (int16)(((uint32)typmod) & 0xffff);
     if (scale == PG_INT16_MIN && DB_IS_CMPT(A_FORMAT)) {
         precision = ceil(log10(2) * precision);
-        
+
         /* Round the float value to target precision (and set var->dscale) */
         round_float_var(var, precision);
     } else {
@@ -5814,7 +5814,7 @@ static void round_float_var(NumericVar* var, int precision)
     all_di = exponent + var->dscale + 1;
 
     power_var_int(&const_ten, exponent, denom_scale, &denominator);
-    
+
     if (all_di >= precision) {
         div_var(var, &denominator, &significand, precision - 1, true);
     } else {
@@ -8231,7 +8231,7 @@ static void power_var_int(NumericVar* base, int exp, int exp_dscale, NumericVar*
      * pattern of exp.
      *
      */
-    
+
     /*
      * Approximate number of significant digits in the result.  Note that the
      * underflow test above, together with the choice of rscale, ensures that
@@ -8900,10 +8900,10 @@ Datum bin_to_num(PG_FUNCTION_ARGS)
         if (elemNulls[i]) {
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("illegal argument for function")));   
+                 errmsg("illegal argument for function")));
         }
         arg = DatumGetNumeric(elemValues[i]);
-        argD = numeric_to_double_no_overflow(arg);        
+        argD = numeric_to_double_no_overflow(arg);
         if (argD > INT32_MAX) {
             argI = INT32_MAX;
         } else if (argD < INT32_MIN) {
@@ -8911,7 +8911,7 @@ Datum bin_to_num(PG_FUNCTION_ARGS)
         } else {
             argI = (argD < 0) ? ceil(argD) : floor(argD);
         }
-        
+
         if (argI == 0) {
             result = DirectFunctionCall2(numeric_add, result, result);
         } else if (argI == 1) {
@@ -8920,7 +8920,7 @@ Datum bin_to_num(PG_FUNCTION_ARGS)
         } else {
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("argument %d is out of range", argI)));    
+                 errmsg("argument %d is out of range", argI)));
         }
     }
 
@@ -20648,7 +20648,7 @@ Datum try_direct_convert_numeric_normal_to_fast(Datum value, ScalarVector *arr)
             return NumericGetDatum(val);
         else
             return NumericGetDatum(DatumGetNumeric(value));
-    }   
+    }
 }
 
 /*
@@ -21681,7 +21681,7 @@ int conv_n(char *result, int128 data, int from_base_s, int to_base_s)
     while (dataTmp) {
         tmp[i++] = dataTmp % 10;
         dataTmp /= 10;
-        
+
     }
 
     for (; i > 0; i--) {
@@ -22175,7 +22175,7 @@ Datum text_sum_ext(PG_FUNCTION_ARGS)
 
     if (PG_ARGISNULL(0)) {
         if (PG_ARGISNULL(1))
-            PG_RETURN_NULL(); 
+            PG_RETURN_NULL();
 
         newval = DirectFunctionCall1(text_float8, PG_GETARG_DATUM(1));
         PG_RETURN_DATUM(newval);
@@ -22206,7 +22206,7 @@ Datum set_sum_ext(PG_FUNCTION_ARGS)
 
     if (PG_ARGISNULL(0)) {
         if (PG_ARGISNULL(1))
-            PG_RETURN_NULL(); 
+            PG_RETURN_NULL();
 
         newval = DirectFunctionCall1(settod, PG_GETARG_DATUM(1));
         PG_RETURN_DATUM(newval);
@@ -22237,8 +22237,8 @@ Datum float_sum_ext(PG_FUNCTION_ARGS)
 
     if (PG_ARGISNULL(0)) {
         if (PG_ARGISNULL(1))
-            PG_RETURN_NULL(); 
-        
+            PG_RETURN_NULL();
+
         PG_RETURN_FLOAT8((float8)PG_GETARG_FLOAT4(1));
 
     }
@@ -22267,7 +22267,7 @@ Datum float8_sum(PG_FUNCTION_ARGS)
 
     if (PG_ARGISNULL(0)) {
         if (PG_ARGISNULL(1))
-            PG_RETURN_NULL(); 
+            PG_RETURN_NULL();
 
         PG_RETURN_DATUM(PG_GETARG_DATUM(1));
     }
@@ -22364,13 +22364,13 @@ Datum any_accum(PG_FUNCTION_ARGS)
     ArrayType *transarray = PG_GETARG_ARRAYTYPE_P(0);
     Datum val = PG_GETARG_DATUM(1);
     Oid typeOid = get_fn_expr_argtype(fcinfo->flinfo, 1);
-    
+
     Node* node = (Node*)makeConst(typeOid, -1, -1, -1, val, false, false, NULL);
     Node* newNode = coerce_type(NULL, node, typeOid, NUMERICOID, -1, COERCION_EXPLICIT, COERCE_EXPLICIT_CAST,
                                 NULL, NULL, -1);
-    
+
     Node* constNode = evel_const_node(newNode, fcinfo->can_ignore);
-    
+
     Datum datumVal = NULL;
     if (IsA(constNode, Const)) {
         datumVal = ((Const *)constNode)->constvalue;
@@ -22497,7 +22497,7 @@ Datum numeric_uint1(PG_FUNCTION_ARGS)
                 PG_RETURN_UINT8(UCHAR_MAX);
             else
                 PG_RETURN_UINT8(0);
-        }        
+        }
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("tinyint unsigned out of range")));
     }
     free_var(&x);
@@ -22804,7 +22804,7 @@ Datum numeric_cast_uint1(PG_FUNCTION_ARGS)
     if ((int64)result != val) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
             ereport(WARNING, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("tinyint unsigned out of range")));
-            
+
             if (NUMERIC_POS == x.sign)
                 PG_RETURN_UINT8(UCHAR_MAX);
         }
@@ -22891,7 +22891,7 @@ Datum numeric_cast_uint4(PG_FUNCTION_ARGS)
     if (!numericvar_to_int64(&x, &val)) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
             ereport(WARNING, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("unsigned int out of range")));
-            
+
             if (NUMERIC_POS == x.sign)
                 PG_RETURN_UINT32(UINT_MAX);
             else
@@ -23033,7 +23033,7 @@ Datum export_set_5args(PG_FUNCTION_ARGS)
 {
     if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(2) || PG_ARGISNULL(3) || PG_ARGISNULL(4))
         PG_RETURN_NULL();
-    
+
     Numeric num0 = PG_GETARG_NUMERIC(0);
     uint64 value = GetFirstArg(num0);
 
@@ -23048,7 +23048,7 @@ Datum export_set_5args(PG_FUNCTION_ARGS)
         PG_RETURN_TEXT_P(cstring_to_text(""));
     else if (numberOfBits > 64)
         numberOfBits = 64;
-    
+
     PG_RETURN_TEXT_P(TextExportSet(value, on, off, separator, numberOfBits));
 }
 
@@ -23064,7 +23064,7 @@ Datum export_set_4args(PG_FUNCTION_ARGS)
     char* on = text_to_cstring(PG_GETARG_TEXT_PP(1));
     char* off = text_to_cstring(PG_GETARG_TEXT_PP(2));
     char* separator = text_to_cstring(PG_GETARG_TEXT_PP(3));
-    
+
     PG_RETURN_TEXT_P(TextExportSet(value, on, off, separator, 64));
 }
 
@@ -23079,7 +23079,7 @@ Datum export_set_3args(PG_FUNCTION_ARGS)
 
     char* on = text_to_cstring(PG_GETARG_TEXT_PP(1));
     char* off = text_to_cstring(PG_GETARG_TEXT_PP(2));
-    
+
     PG_RETURN_TEXT_P(TextExportSet(value, on, off, ",", 64));
 }
 
@@ -23134,7 +23134,7 @@ Datum export_set_5args_any(PG_FUNCTION_ARGS)
     Oid valtype = get_fn_expr_argtype(fcinfo->flinfo, 1);
     check_huge_toast_pointer(dt, valtype);
     on = get_arg(dt, valtype, PG_GETARG_BOOL(1));
-    
+
     Datum dt1 = PG_GETARG_DATUM(2);
     Oid valtype1 = get_fn_expr_argtype(fcinfo->flinfo, 2);
     check_huge_toast_pointer(dt1, valtype1);
@@ -23180,12 +23180,12 @@ Datum export_set_4args_any(PG_FUNCTION_ARGS)
     Oid valtype1 = get_fn_expr_argtype(fcinfo->flinfo, 2);
     check_huge_toast_pointer(dt1, valtype1);
     off = get_arg(dt1, valtype1, PG_GETARG_BOOL(arg2));
-    
+
     Datum dt2 = PG_GETARG_DATUM(3);
     Oid valtype2 = get_fn_expr_argtype(fcinfo->flinfo, 3);
     check_huge_toast_pointer(dt2, valtype2);
     separator = get_arg(dt2, valtype2, PG_GETARG_BOOL(arg3));
-    
+
     PG_RETURN_TEXT_P(TextExportSet(value, on, off, separator, 64));
 }
 
@@ -23216,7 +23216,7 @@ Datum export_set_3args_any(PG_FUNCTION_ARGS)
     Oid valtype1 = get_fn_expr_argtype(fcinfo->flinfo, 2);
     check_huge_toast_pointer(dt1, valtype1);
     off = get_arg(dt1, valtype1, PG_GETARG_BOOL(arg2));
-    
+
     PG_RETURN_TEXT_P(TextExportSet(value, on, off, ",", 64));
 }
 
@@ -23325,7 +23325,7 @@ Datum bit_count_text(PG_FUNCTION_ARGS)
     char c = 0;
     //remove start and end spaces
     data = trim(data);
-    
+
     int128 num = 0;
     bool positive = true;
     bool error = false;

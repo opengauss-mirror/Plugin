@@ -144,7 +144,7 @@ void send_auth_challenge_packet(StringInfo buf, network_mysqld_auth_challenge *s
     dq_append_int4(buf, shake->thread_id);
     dq_append_string_len(buf, shake->auth_plugin_data, AUTH_PLUGIN_DATA_PART_1);
     dq_append_int1(buf, 0x00); /* filler */
-    
+
     dq_append_int2(buf, shake->capabilities & 0xffff);
     dq_append_int1(buf, shake->charset);
     dq_append_int2(buf, shake->server_status);
@@ -166,7 +166,7 @@ void send_auth_challenge_packet(StringInfo buf, network_mysqld_auth_challenge *s
     }
 
     if (shake->capabilities & CLIENT_PLUGIN_AUTH) {
-        dq_append_string_null(buf, shake->auth_plugin_name); 
+        dq_append_string_null(buf, shake->auth_plugin_name);
     }
 
     dq_putmessage(buf->data, buf->len);
@@ -367,7 +367,7 @@ void send_network_fetch_packet(StringInfo buf)
     dq_append_int1(buf, 0xfe);
     dq_append_int2(buf, 0x00);       /* warning count */
     dq_append_int2(buf, 0x2a);      /* status flags */
-    
+
     dq_putmessage(buf->data, buf->len);
 }
 void send_network_err_packet(StringInfo buf, network_mysqld_err_packet_t *err_packet)
@@ -393,7 +393,7 @@ void send_network_err_packet(StringInfo buf, network_mysqld_err_packet_t *err_pa
         dq_append_string_len(buf, err_packet->errmsg, errmsg_len);
     }
 
-    dq_putmessage(buf->data, buf->len); 
+    dq_putmessage(buf->data, buf->len);
 }
 
 void send_field_count_packet(StringInfo buf, int count)
@@ -408,9 +408,9 @@ void make_dolphin_column_definition(const char *name, char *tableName, dolphin_c
     int rc = memset_s(field, sizeof(dolphin_column_definition), 0, sizeof(dolphin_column_definition));
     securec_check(rc, "", "");
     // table, org_table (tle->resorigtbl), org_name, character_set, decimals will implement later
-    field->name = name; 
+    field->name = name;
     field->type = DOLPHIN_TYPE_VAR_STRING; // map to atttypid
-    field->length = DEFAULLT_DATA_FIELD_LEN; 
+    field->length = DEFAULLT_DATA_FIELD_LEN;
     field->db = u_sess->proc_cxt.MyProcPort->database_name;
     field->table = tableName;
     field->org_table = tableName;
@@ -481,14 +481,14 @@ void send_column_definition41_packet(StringInfo buf, dolphin_column_definition *
     dq_append_int2(buf, field->charsetnr);  /* character_set (2) */
     dq_append_int4(buf, field->length);       /* column_length (4) */
     dq_append_int1(buf, field->type);        /* column_type (1) */
-    dq_append_int2(buf, field->flags);       /* flags (2) */ 
+    dq_append_int2(buf, field->flags);       /* flags (2) */
     dq_append_int1(buf, field->decimals);    /* decimals */
     dq_append_int2(buf, 0x00);               /* filler */
 
     if (field->default_value) {
         dq_append_string_lenenc(buf, field->default_value);
     }
-    
+
     dq_putmessage(buf->data, buf->len);
 }
 
@@ -736,7 +736,7 @@ static void fill_null_bitmap(HeapTuple spi_tuple, TupleDesc spi_tupdesc, bits8 *
                 null_bitmap[byte_pos] |= 1 << bit_pos;
             }
         }
-    }    
+    }
 }
 
 static void append_bit_binary_value(StringInfo buf, Datum binval)
@@ -1009,7 +1009,7 @@ void send_binary_protocol_resultset_row(StringInfo buf, SPITupleTable *SPI_tupta
         int len = (spi_tupdesc->natts + 7 + 2) / 8;
         bits8 null_bitmap[len] = {0x00};
         fill_null_bitmap(spi_tuple, spi_tupdesc, null_bitmap);
-        
+
         for (int k = 0; k < len; k++) {
             dq_append_int1(buf, null_bitmap[k]);
         }

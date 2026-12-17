@@ -305,7 +305,7 @@ CGroup::UpdateBestCost(COptimizationContext *poc, CCostContext *pcc)
     if (SPQOS_FTRACE(EopttracePrintOptimizationCost)) {
         PrintUpdateBestCost(poc, pcc);
     }
-    
+
 
 	// update best cost context
 	CCostContext *pccBest = pocFound->PccBest();

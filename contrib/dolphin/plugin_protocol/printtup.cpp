@@ -242,7 +242,7 @@ static void DolphinSendColumnDefinition(StringInfo buf, TupleDesc typeinfo, List
         while (tlist_item && ((TargetEntry *)lfirst(tlist_item))->resjunk) {
             tlist_item = lnext(tlist_item);
         }
-    
+
         if (tlist_item != NULL) {
             tle = (TargetEntry *)lfirst(tlist_item);
             tlist_item = lnext(tlist_item);
@@ -260,7 +260,7 @@ static void DolphinSendColumnDefinition(StringInfo buf, TupleDesc typeinfo, List
                 ReleaseSysCache(tuple);
             }
         }
-        
+
         // FIELD packet
         dolphin_column_definition field;
         make_dolphin_column_definition(&attrs[i], NULL, oriColName, &field);
@@ -342,7 +342,7 @@ static void convertBitsToBytes(char* bitStr, StringInfo buf)
     uint8 bytes[bytelen];
     errno_t rc = memset_sp(bytes, bytelen, 0, bytelen);
     securec_check(rc, "\0", "\0");
-    
+
     int bitindex = 0;
     int byteindex = bytelen - 1;
     for (int i = bitlen - 1; i >= 0; --i) {
@@ -1179,7 +1179,7 @@ void dolphin_default_printtup(TupleTableSlot *slot, DestReceiver *self)
                         if (typeinfo->attrs[i].atttypid == YEAROID && strcmp(outputstr, "0") == 0) {
                             pfree(outputstr);
                             outputstr = pstrdup("0000");
-                        } 
+                        }
                         need_free = false;
                         break;
                 }
