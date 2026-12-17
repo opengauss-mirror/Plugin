@@ -1,0 +1,48 @@
+REGRESS = opengauss_basic
+MODULE_big = pg_repack
+OBJS = build-kernel/lib/repack.o build-kernel/lib/pgut/pgut-spi.o
+EXTENSION = pg_repack
+DATA =
+PG_CPPFLAGS += -DREPACK_OPENGAUSS -DREPACK_VERSION=1.5.2
+EXTENSION = build-kernel/pg_repack
+DATA_built = build-kernel/pg_repack--1.5.2.sql
+EXTRA_CLEAN += build-kernel/pg_repack.control build-kernel/pg_repack
+PG_CPPFLAGS += -I../../src/common/interfaces/libpq -I../../src/include/libpq
+# Native configure/Make builds: inherit the kernel's configuration and ABI.
+.DEFAULT_GOAL := all
+subdir = contrib/$(notdir $(CURDIR))
+top_builddir = ../..
+include $(top_builddir)/src/Makefile.global
+include $(top_srcdir)/contrib/contrib-global.mk
+
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC
+
+# PostgreSQL imports retain .c names but use openGauss's C++ compiler.
+build-kernel/%.o: %.c $(wildcard *.h include/*.h src/*.h)
+	@$(MKDIR_P) $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++ -c $< -o $@
+
+build-kernel/%.control: %.control
+	@$(MKDIR_P) $(dir $@)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+
+client_objects = build-kernel/bin/pg_repack.o build-kernel/bin/pgut/pgut.o build-kernel/bin/pgut/pgut-fe.o
+all: build-kernel/pg_repack
+$(client_objects): override CPPFLAGS += -DFRONTEND
+build-kernel/pg_repack: $(client_objects)
+	$(CXX) $(CXXFLAGS) -L$(libpq_builddir) $(LDFLAGS) -o $@ $^ $(libpq_pgport) -lsecurec -lcrypt -lpthread -ldl
+build-kernel/pg_repack.control: lib/pg_repack.control.in
+	@$(MKDIR_P) $(dir $@)
+	sed 's/REPACK_VERSION/1.5.2/g' $< > $@
+build-kernel/pg_repack--1.5.2.sql: lib/pg_repack.sql.in lib/opengauss.sql
+	@$(MKDIR_P) $(dir $@)
+	sed 's/REPACK_VERSION/1.5.2/g' lib/pg_repack.sql.in > $@
+	cat lib/opengauss.sql >> $@
+install:
+	$(MKDIR_P) '$(DESTDIR)$(bindir)'
+	$(INSTALL_PROGRAM) build-kernel/pg_repack '$(DESTDIR)$(bindir)/pg_repack'
+clean:
+	rm -f $(client_objects)
+uninstall:
+	rm -f '$(DESTDIR)$(bindir)/pg_repack'

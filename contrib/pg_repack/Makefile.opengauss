@@ -1,0 +1,53 @@
+# Standalone build against a matching openGauss SDK and kernel configuration.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+REPACK_VERSION := 1.5.2
+OG_BUILD := build-og
+OG_BINDIR := $(shell $(PG_CONFIG) --bindir)
+OG_LIBDIR := $(shell $(PG_CONFIG) --libdir)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_INTERNAL := $(shell $(PG_CONFIG) --includedir)/postgresql/internal
+OG_FLAGS := -std=c++14 -O2 -g -fPIC -fno-strict-aliasing -fwrapv \
+ -Wno-write-strings -DPGXC -DSTREAMPLAN -D_GLIBCXX_USE_CXX11_ABI=0 \
+ -D_GNU_SOURCE -DREPACK_OPENGAUSS -DREPACK_VERSION=$(REPACK_VERSION) \
+ -I$(OG_INCLUDEDIR) -I$(OG_SOURCE)/src/include -I$(OG_INTERNAL) \
+ -I$(shell $(PG_CONFIG) --includedir)
+OG_CLIENT_OBJS := $(OG_BUILD)/pg_repack.o $(OG_BUILD)/pgut.o $(OG_BUILD)/pgut-fe.o
+OG_SERVER_OBJS := $(OG_BUILD)/repack.o $(OG_BUILD)/pgut-spi.o
+
+.PHONY: all install clean installcheck
+all: $(OG_BUILD)/pg_repack $(OG_BUILD)/pg_repack.so $(OG_BUILD)/pg_repack.control $(OG_BUILD)/pg_repack--$(REPACK_VERSION).sql
+
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/pg_repack.o: bin/pg_repack.c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -DFRONTEND -x c++ -c $< -o $@
+$(OG_BUILD)/pgut.o: bin/pgut/pgut.c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -DFRONTEND -x c++ -c $< -o $@
+$(OG_BUILD)/pgut-fe.o: bin/pgut/pgut-fe.c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -DFRONTEND -x c++ -c $< -o $@
+$(OG_BUILD)/repack.o: lib/repack.c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/pgut-spi.o: lib/pgut/pgut-spi.c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/pg_repack: $(OG_CLIENT_OBJS)
+	$(CXX) $(LDFLAGS) -o $@ $^ -L$(OG_LIBDIR) -Wl,-rpath,$(OG_LIBDIR) -lpq -lpgport -lsecurec -lcrypt -lpthread -ldl
+$(OG_BUILD)/pg_repack.so: $(OG_SERVER_OBJS)
+	$(CXX) $(LDFLAGS) -shared -o $@ $^
+$(OG_BUILD)/pg_repack.control: lib/pg_repack.control.in | $(OG_BUILD)
+	sed 's/REPACK_VERSION/$(REPACK_VERSION)/g' $< > $@
+$(OG_BUILD)/pg_repack--$(REPACK_VERSION).sql: lib/pg_repack.sql.in lib/opengauss.sql | $(OG_BUILD)
+	sed 's/REPACK_VERSION/$(REPACK_VERSION)/g' $< > $@
+	cat lib/opengauss.sql >> $@
+
+install: all
+	install -d $(DESTDIR)$(OG_BINDIR) $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/pg_repack $(DESTDIR)$(OG_BINDIR)/pg_repack
+	install -m 755 $(OG_BUILD)/pg_repack.so $(DESTDIR)$(OG_PKGLIBDIR)/pg_repack.so
+	install -m 644 $(OG_BUILD)/pg_repack.control $(OG_BUILD)/pg_repack--$(REPACK_VERSION).sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+installcheck:
+	python3 regress/opengauss_check.py
+clean:
+	rm -rf $(OG_BUILD)

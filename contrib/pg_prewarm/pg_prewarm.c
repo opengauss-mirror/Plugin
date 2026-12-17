@@ -15,12 +15,24 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef PREWARM_OPENGAUSS
+#include "access/heapam.h"
+#include "catalog/catalog.h"
+#include "catalog/pg_am.h"
+#include "knl/knl_variable.h"
+#else
 #include "access/relation.h"
+#endif
 #include "fmgr.h"
 #include "miscadmin.h"
+#ifdef PREWARM_OPENGAUSS
+#include "storage/buf/bufmgr.h"
+#include "storage/smgr/smgr.h"
+#else
 #include "storage/bufmgr.h"
 #include "storage/read_stream.h"
 #include "storage/smgr.h"
+#endif
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
@@ -28,6 +40,9 @@
 
 PG_MODULE_MAGIC;
 
+#ifdef PREWARM_OPENGAUSS
+extern "C" Datum pg_prewarm(PG_FUNCTION_ARGS);
+#endif
 PG_FUNCTION_INFO_V1(pg_prewarm);
 
 typedef enum
@@ -37,6 +52,7 @@ typedef enum
 	PREWARM_BUFFER,
 } PrewarmType;
 
+#ifndef PREWARM_OPENGAUSS
 static PGIOAlignedBlock blockbuffer;
 
 struct pg_prewarm_read_stream_private
@@ -57,6 +73,29 @@ pg_prewarm_read_stream_next_block(ReadStream *stream,
 
 	return InvalidBlockNumber;
 }
+#endif
+
+#ifdef PREWARM_OPENGAUSS
+/* Other storage layouts need their own validation before accepting raw I/O. */
+static void
+check_prewarm_relation(Relation rel)
+{
+	bool heap = RelationIsRelation(rel) && RelationIsRowFormat(rel) &&
+		RelationIsAstoreFormat(rel);
+	bool index = RelationIsIndex(rel) && rel->rd_rel->relam == BTREE_AM_OID;
+	StdRdOptions *opts = (StdRdOptions *) rel->rd_options;
+	if ((!heap && !index) || !RelationIsNonpartitioned(rel) ||
+		RelationIsSegmentTable(rel) || RelationIsInternal(rel) ||
+		rel->rd_rel->relpersistence != RELPERSISTENCE_PERMANENT ||
+		rel->rd_rel->relcmprs > REL_CMPRS_PAGE_PLAIN ||
+		RelationisEncryptEnable(rel) ||
+		(opts && opts->compress.compressType != COMPRESS_TYPE_NONE))
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("pg_prewarm currently supports only ordinary permanent Astore tables and btree indexes"),
+				 errdetail("Partitioned, UStore, column, segment/bucket, temporary, unlogged, compressed and encrypted storage is not supported.")));
+}
+#endif
 
 /*
  * pg_prewarm(regclass, mode text, fork text,
@@ -120,13 +159,37 @@ pg_prewarm(PG_FUNCTION_ARGS)
 				 errmsg("relation fork cannot be null")));
 	forkName = PG_GETARG_TEXT_PP(2);
 	forkString = text_to_cstring(forkName);
+#ifdef PREWARM_OPENGAUSS
+	/* The kernel parser also accepts column file names; expose only this API. */
+	if (strcmp(forkString, "main") == 0)
+		forkNumber = MAIN_FORKNUM;
+	else if (strcmp(forkString, "fsm") == 0)
+		forkNumber = FSM_FORKNUM;
+	else if (strcmp(forkString, "vm") == 0)
+		forkNumber = VISIBILITYMAP_FORKNUM;
+	else if (strcmp(forkString, "init") == 0 || strcmp(forkString, "bcm") == 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("only main, fsm and vm forks are supported by this pg_prewarm port")));
+	else
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("invalid fork name"),
+				 errhint("Valid fork names for this port are \"main\", \"fsm\", and \"vm\".")));
+#else
 	forkNumber = forkname_to_number(forkString);
+#endif
 
 	/* Open relation and check privileges. */
 	rel = relation_open(relOid, AccessShareLock);
 	aclresult = pg_class_aclcheck(relOid, GetUserId(), ACL_SELECT);
 	if (aclresult != ACLCHECK_OK)
+#ifdef PREWARM_OPENGAUSS
+		aclcheck_error(aclresult, ACL_KIND_CLASS, get_rel_name(relOid));
+	check_prewarm_relation(rel);
+#else
 		aclcheck_error(aclresult, get_relkind_objtype(rel->rd_rel->relkind), get_rel_name(relOid));
+#endif
 
 	/* Check that the fork exists. */
 	if (!smgrexists(RelationGetSmgr(rel), forkNumber))
@@ -163,7 +226,7 @@ pg_prewarm(PG_FUNCTION_ARGS)
 	/* Now we're ready to do the real work. */
 	if (ptype == PREWARM_PREFETCH)
 	{
-#ifdef USE_PREFETCH
+#if defined(USE_PREFETCH) && (!defined(PREWARM_OPENGAUSS) || defined(USE_POSIX_FADVISE))
 
 		/*
 		 * In prefetch mode, we just hint the OS to read the blocks, but we
@@ -194,15 +257,45 @@ pg_prewarm(PG_FUNCTION_ARGS)
 		 * buffers.  This is more portable than prefetch mode (it works
 		 * everywhere) and is synchronous.
 		 */
+#ifdef PREWARM_OPENGAUSS
+		/* Per-call storage: a static buffer would be shared by backend threads. */
+		char *allocation = (char *) palloc(BLCKSZ + ALIGNOF_BUFFER);
+		char *readbuffer = (char *) BUFFERALIGN(allocation);
+#endif
 		for (block = first_block; block <= last_block; ++block)
 		{
 			CHECK_FOR_INTERRUPTS();
+#ifdef PREWARM_OPENGAUSS
+			SMGR_READ_STATUS status = smgrread(RelationGetSmgr(rel), forkNumber,
+										 (BlockNumber) block, readbuffer);
+			if (status != SMGR_RD_OK)
+				ereport(ERROR,
+						(errcode(ERRCODE_IO_ERROR),
+						 errmsg("could not prewarm block %lld of relation %s",
+								(long long) block, RelationGetRelationName(rel)),
+						 errdetail("Storage manager returned status %d.", (int) status)));
+#else
 			smgrread(RelationGetSmgr(rel), forkNumber, block, blockbuffer.data);
+#endif
 			++blocks_done;
 		}
+#ifdef PREWARM_OPENGAUSS
+		pfree(allocation);
+#endif
 	}
 	else if (ptype == PREWARM_BUFFER)
 	{
+#ifdef PREWARM_OPENGAUSS
+		/* openGauss has no PG17 ReadStream; retain ordinary buffer semantics. */
+		for (block = first_block; block <= last_block; ++block)
+		{
+			CHECK_FOR_INTERRUPTS();
+			Buffer buf = ReadBufferExtended(rel, forkNumber, (BlockNumber) block,
+										RBM_NORMAL, NULL);
+			ReleaseBuffer(buf);
+			++blocks_done;
+		}
+#else
 		struct pg_prewarm_read_stream_private p;
 		ReadStream *stream;
 
@@ -233,6 +326,7 @@ pg_prewarm(PG_FUNCTION_ARGS)
 		}
 		Assert(read_stream_next_buffer(stream, NULL) == InvalidBuffer);
 		read_stream_end(stream);
+#endif
 	}
 
 	/* Close relation, release lock. */

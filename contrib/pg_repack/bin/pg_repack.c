@@ -56,6 +56,27 @@ const char *PROGRAM_VERSION = "unknown";
 /* poll() or select() timeout, in seconds */
 #define POLL_TIMEOUT    3
 
+#ifdef REPACK_OPENGAUSS
+#define REPACK_LOCK_TIMEOUT "lockwait_timeout"
+/* Pool worker IDs are transient; use logical session IDs for lock ownership.
+ * The two-argument signal functions identify the target session even if its
+ * worker changes, and handle ordinary non-pool backends as well. */
+#define REPACK_BACKEND_ID "pg_current_sessid()"
+#define REPACK_LOCK_ID "coalesce(sessionid, pid)"
+#define REPACK_LOCK_ALIAS_ID "coalesce(l.sessionid, l.pid)"
+#define REPACK_ACTIVITY_ID "coalesce(a.sessionid, a.pid)"
+#define REPACK_CANCEL "pg_cancel_session(pid, coalesce(sessionid, pid))"
+#define REPACK_TERMINATE "pg_terminate_session(pid, coalesce(sessionid, pid))"
+#else
+#define REPACK_LOCK_TIMEOUT "lock_timeout"
+#define REPACK_BACKEND_ID "pg_backend_pid()"
+#define REPACK_LOCK_ID "pid"
+#define REPACK_LOCK_ALIAS_ID "l.pid"
+#define REPACK_ACTIVITY_ID "a.pid"
+#define REPACK_CANCEL "pg_cancel_backend(pid)"
+#define REPACK_TERMINATE "pg_terminate_backend(pid)"
+#endif
+
 /* Compile an array of existing transactions which are active during
  * pg_repack's setup. Some transactions we can safely ignore:
  *  a. The '1/1, -1/0' lock skipped is from the bgwriter on newly promoted
@@ -78,11 +99,11 @@ const char *PROGRAM_VERSION = "unknown";
 	"SELECT coalesce(array_agg(l.virtualtransaction), '{}') " \
 	"  FROM pg_locks AS l " \
 	"  LEFT JOIN pg_stat_activity AS a " \
-	"    ON l.pid = a.pid " \
+	"    ON " REPACK_LOCK_ALIAS_ID " = " REPACK_ACTIVITY_ID " " \
 	"  LEFT JOIN pg_database AS d " \
 	"    ON a.datid = d.oid " \
 	"  WHERE l.locktype = 'virtualxid' " \
-	"  AND l.pid NOT IN (pg_backend_pid(), $1) " \
+	"  AND " REPACK_LOCK_ALIAS_ID " NOT IN (" REPACK_BACKEND_ID ", $1) " \
 	"  AND (l.virtualxid, l.virtualtransaction) <> ('1/1', '-1/0') " \
 	"  AND (a.application_name IS NULL OR a.application_name <> $2)" \
 	"  AND a.query !~* E'^\\\\s*vacuum\\\\s+' " \
@@ -93,11 +114,11 @@ const char *PROGRAM_VERSION = "unknown";
 	"SELECT coalesce(array_agg(l.virtualtransaction), '{}') " \
 	"  FROM pg_locks AS l " \
 	"  LEFT JOIN pg_stat_activity AS a " \
-	"    ON l.pid = a.procpid " \
+	"    ON " REPACK_LOCK_ALIAS_ID " = a.procpid " \
 	"  LEFT JOIN pg_database AS d " \
 	"    ON a.datid = d.oid " \
 	"  WHERE l.locktype = 'virtualxid' " \
-	"  AND l.pid NOT IN (pg_backend_pid(), $1) " \
+	"  AND " REPACK_LOCK_ALIAS_ID " NOT IN (" REPACK_BACKEND_ID ", $1) " \
 	"  AND (l.virtualxid, l.virtualtransaction) <> ('1/1', '-1/0') " \
 	"  AND (a.application_name IS NULL OR a.application_name <> $2)" \
 	"  AND a.current_query !~* E'^\\\\s*vacuum\\\\s+' " \
@@ -111,10 +132,10 @@ const char *PROGRAM_VERSION = "unknown";
 	"SELECT coalesce(array_agg(l.virtualtransaction), '{}') " \
 	"  FROM pg_locks AS l" \
 	"  LEFT JOIN pg_stat_activity AS a " \
-	"    ON l.pid = a.procpid " \
+	"    ON " REPACK_LOCK_ALIAS_ID " = a.procpid " \
 	"  LEFT JOIN pg_database AS d " \
 	"    ON a.datid = d.oid " \
-	" WHERE l.locktype = 'virtualxid' AND l.pid NOT IN (pg_backend_pid(), $1)" \
+	" WHERE l.locktype = 'virtualxid' AND " REPACK_LOCK_ALIAS_ID " NOT IN (" REPACK_BACKEND_ID ", $1)" \
 	" AND (l.virtualxid, l.virtualtransaction) <> ('1/1', '-1/0') " \
 	" AND a.current_query !~* E'^\\\\s*vacuum\\\\s+' " \
 	" AND a.current_query !~ E'^autovacuum: ' " \
@@ -131,8 +152,8 @@ const char *PROGRAM_VERSION = "unknown";
  * alive, and wait for them to go away.
  */
 #define SQL_XID_ALIVE \
-	"SELECT pid FROM pg_locks WHERE locktype = 'virtualxid'"\
-	" AND pid <> pg_backend_pid() AND virtualtransaction = ANY($1)"
+	"SELECT " REPACK_LOCK_ID " FROM pg_locks WHERE locktype = 'virtualxid'"\
+	" AND " REPACK_LOCK_ID " <> " REPACK_BACKEND_ID " AND virtualtransaction = ANY($1)"
 
 /* To be run while our main connection holds an AccessExclusive lock on the
  * target table, and our secondary conn is attempting to grab an AccessShare
@@ -142,20 +163,20 @@ const char *PROGRAM_VERSION = "unknown";
  * trying to kill off disallowed DDL commands, e.g. ALTER TABLE or TRUNCATE.
  */
 #define CANCEL_COMPETING_LOCKS \
-	"SELECT pg_cancel_backend(pid) FROM pg_locks WHERE locktype = 'relation'"\
+	"SELECT " REPACK_CANCEL " FROM pg_locks WHERE locktype = 'relation'"\
 	" AND granted = false AND relation = %u"\
-	" AND mode = 'AccessExclusiveLock' AND pid <> pg_backend_pid()"
+	" AND mode = 'AccessExclusiveLock' AND " REPACK_LOCK_ID " <> " REPACK_BACKEND_ID ""
 
 #define KILL_COMPETING_LOCKS \
-	"SELECT pg_terminate_backend(pid) "\
+	"SELECT " REPACK_TERMINATE " "\
 	"FROM pg_locks WHERE locktype = 'relation'"\
 	" AND granted = false AND relation = %u"\
-	" AND mode = 'AccessExclusiveLock' AND pid <> pg_backend_pid()"
+	" AND mode = 'AccessExclusiveLock' AND " REPACK_LOCK_ID " <> " REPACK_BACKEND_ID ""
 
 #define COUNT_COMPETING_LOCKS \
-	"SELECT pid FROM pg_locks WHERE locktype = 'relation'" \
+	"SELECT " REPACK_LOCK_ID " FROM pg_locks WHERE locktype = 'relation'" \
 	" AND granted = false AND relation = %u" \
-	" AND mode = 'AccessExclusiveLock' AND pid <> pg_backend_pid()"
+	" AND mode = 'AccessExclusiveLock' AND " REPACK_LOCK_ID " <> " REPACK_BACKEND_ID ""
 
 /* Will be used as a unique prefix for advisory locks. */
 #define REPACK_LOCK_PREFIX_STR "16185446"
@@ -237,7 +258,13 @@ static bool lock_access_share(PGconn *conn, Oid relid, const char *target_name);
 
 static bool sqlstate_equals(PGresult *res, const char *state)
 {
-	return strcmp(PQresultErrorField(res, PG_DIAG_SQLSTATE), state) == 0;
+	const char *actual = PQresultErrorField(res, PG_DIAG_SQLSTATE);
+#ifdef REPACK_OPENGAUSS
+	if (actual && strcmp(state, SQLSTATE_LOCK_NOT_AVAILABLE) == 0 &&
+		strcmp(actual, "YY003") == 0)
+		return true;
+#endif
+	return actual && strcmp(actual, state) == 0;
 }
 
 static bool				analyze = true;
@@ -428,12 +455,22 @@ is_superuser(void)
 	if (!connection)
 		return false;
 
+#ifdef REPACK_OPENGAUSS
+	/* openGauss does not send PostgreSQL's is_superuser ParameterStatus. */
+	PGresult *res = PQexec(connection,
+		"SELECT rolsuper OR rolsystemadmin FROM pg_catalog.pg_roles WHERE rolname = current_user");
+	bool allowed = PQresultStatus(res) == PGRES_TUPLES_OK && PQntuples(res) == 1 &&
+		strcmp(PQgetvalue(res, 0, 0), "t") == 0;
+	PQclear(res);
+	return allowed;
+#else
 	val = PQparameterStatus(connection, "is_superuser");
 
 	if (val && strcmp(val, "on") == 0)
 		return true;
 
 	return false;
+#endif
 }
 
 /*
@@ -501,6 +538,8 @@ preliminary_checks(char *errbuf, size_t errsize){
 					 PROGRAM_NAME);
 		goto cleanup;
 	}
+
+
 
 	/* Query the extension version. Exit if no match */
 	res = execute_elevel("select repack.version(), repack.version_sql()",
@@ -600,7 +639,7 @@ is_requested_relation_exists(char *errbuf, size_t errsize){
 	if (PQserverVersion(connection)<90600)
 		return true;
 
-	params = pgut_malloc(num_relations * sizeof(char *));
+	params = (const char **) pgut_malloc(num_relations * sizeof(char *));
 	initStringInfo(&sql);
 	appendStringInfoString(&sql, "SELECT r FROM (VALUES ");
 
@@ -772,7 +811,7 @@ repack_one_database(const char *orderby, char *errbuf, size_t errsize)
 				 num_parent_tables +
 				 num_tables +
 				 num_schemas + 1;
-	params = pgut_malloc(num_params * sizeof(char *));
+	params = (const char **) pgut_malloc(num_params * sizeof(char *));
 
 	initStringInfo(&sql);
 
@@ -1001,6 +1040,7 @@ apply_log(PGconn *conn, const repack_table *table, int count)
 					   "SELECT repack.repack_apply($1, $2, $3, $4, $5, $6)",
 					   6, params);
 	result = atoi(PQgetvalue(res, 0, 0));
+	elog(DEBUG2, "applied %d changes from the repack log", result);
 	CLEARPGRES(res);
 
 	return result;
@@ -1085,7 +1125,7 @@ rebuild_indexes(const repack_table *table)
 #ifdef HAVE_POLL
 		struct pollfd *input_fds;
 
-		input_fds = pgut_malloc(sizeof(struct pollfd) * num_workers);
+		input_fds = (struct pollfd *) pgut_malloc(sizeof(struct pollfd) * num_workers);
 		for (i = 0; i < num_workers; i++)
 		{
 			input_fds[i].fd = PQsocket(workers.conns[i]);
@@ -1229,7 +1269,7 @@ repack_one_table(repack_table *table, const char *orderby)
 	const char	   *params[3];
 	int				num;
 	char		   *vxid = NULL;
-	char			buffer[12];
+	char			buffer[32];
 	StringInfoData	sql;
 	bool            ret = false;
 	PGresult       *indexres = NULL;
@@ -1292,6 +1332,10 @@ repack_one_table(repack_table *table, const char *orderby)
 
 	params[0] = utoa(table->target_oid, buffer);
 
+#ifdef REPACK_OPENGAUSS
+	command("SELECT repack.check_table($1::oid)", 1, params);
+#endif
+
 	if (!advisory_lock(connection, buffer))
 		goto cleanup;
 
@@ -1308,6 +1352,10 @@ repack_one_table(repack_table *table, const char *orderby)
 	 * pg_get_indexdef requires an access share lock, so do those calls while
 	 * we have an access exclusive lock anyway, so we know they won't block.
 	 */
+#ifdef REPACK_OPENGAUSS
+	/* Recheck after locking: DDL could have raced the preliminary check. */
+	command("SELECT repack.check_table($1::oid)", 1, params);
+#endif
 
 	indexparams[0] = utoa(table->target_oid, indexbuffer);
 	indexparams[1] = moveidx ? tablespace : NULL;
@@ -1341,7 +1389,7 @@ repack_one_table(repack_table *table, const char *orderby)
 		2, indexparams);
 
 	table->n_indexes = PQntuples(indexres);
-	table->indexes = pgut_malloc(table->n_indexes * sizeof(repack_index));
+	table->indexes = (repack_index *) pgut_malloc(table->n_indexes * sizeof(repack_index));
 
 	for (j = 0; j < table->n_indexes; j++)
 	{
@@ -1404,7 +1452,7 @@ repack_one_table(repack_table *table, const char *orderby)
 	/* grab the backend PID of conn2; we'll need this when querying
 	 * pg_locks momentarily.
 	 */
-	res = pgut_execute(conn2, "SELECT pg_backend_pid()", 0, NULL);
+	res = pgut_execute(conn2, "SELECT " REPACK_BACKEND_ID "", 0, NULL);
 	buffer[0] = '\0';
 	strncat(buffer, PQgetvalue(res, 0, 0), sizeof(buffer) - 1);
 	CLEARPGRES(res);
@@ -1673,10 +1721,14 @@ repack_one_table(repack_table *table, const char *orderby)
 	{
 		elog(DEBUG2, "---- analyze ----");
 
+#ifndef REPACK_OPENGAUSS
 		command("BEGIN ISOLATION LEVEL READ COMMITTED", 0, NULL);
+#endif
 		printfStringInfo(&sql, "ANALYZE %s", table->target_name);
 		command(sql.data, 0, NULL);
+#ifndef REPACK_OPENGAUSS
 		command("COMMIT", 0, NULL);
+#endif
 	}
 
 	/* Release advisory lock on table. */
@@ -1827,7 +1879,7 @@ lock_access_share(PGconn *conn, Oid relid, const char *target_name)
 
 		/* wait for a while to lock the table. */
 		wait_msec = Min(1000, i * 100);
-		printfStringInfo(&sql, "SET LOCAL lock_timeout = %d", wait_msec);
+		printfStringInfo(&sql, "SET LOCAL " REPACK_LOCK_TIMEOUT " = %d", wait_msec);
 		pgut_command(conn, sql.data, 0, NULL);
 
 		printfStringInfo(&sql, "LOCK TABLE %s IN ACCESS SHARE MODE", target_name);
@@ -1855,7 +1907,7 @@ lock_access_share(PGconn *conn, Oid relid, const char *target_name)
 	}
 
 	termStringInfo(&sql);
-	pgut_command(conn, "RESET lock_timeout", 0, NULL);
+	pgut_command(conn, "RESET " REPACK_LOCK_TIMEOUT, 0, NULL);
 	return ret;
 }
 
@@ -1949,17 +2001,17 @@ lock_exclusive(PGconn *conn, const char *relid, const char *lock_query, bool sta
 				{
 					elog(WARNING, "terminating conflicted backends");
 					cancel_query =
-						"SELECT pg_terminate_backend(pid) FROM pg_locks"
+						"SELECT " REPACK_TERMINATE " FROM pg_locks"
 						" WHERE locktype = 'relation'"
-						"   AND relation = $1 AND pid <> pg_backend_pid()";
+						"   AND relation = $1 AND " REPACK_LOCK_ID " <> " REPACK_BACKEND_ID "";
 				}
 				else
 				{
 					elog(WARNING, "canceling conflicted backends");
 					cancel_query =
-						"SELECT pg_cancel_backend(pid) FROM pg_locks"
+						"SELECT " REPACK_CANCEL " FROM pg_locks"
 						" WHERE locktype = 'relation'"
-						"   AND relation = $1 AND pid <> pg_backend_pid()";
+						"   AND relation = $1 AND " REPACK_LOCK_ID " <> " REPACK_BACKEND_ID "";
 				}
 
 				pgut_command(conn, cancel_query, 1, &relid);
@@ -1968,7 +2020,7 @@ lock_exclusive(PGconn *conn, const char *relid, const char *lock_query, bool sta
 
 		/* wait for a while to lock the table. */
 		wait_msec = Min(1000, i * 100);
-		snprintf(sql, lengthof(sql), "SET LOCAL lock_timeout = %d", wait_msec);
+		snprintf(sql, lengthof(sql), "SET LOCAL " REPACK_LOCK_TIMEOUT " = %d", wait_msec);
 		pgut_command(conn, sql, 0, NULL);
 
 		res = pgut_execute_elevel(conn, lock_query, 0, NULL, DEBUG2);
@@ -1997,7 +2049,7 @@ lock_exclusive(PGconn *conn, const char *relid, const char *lock_query, bool sta
 		}
 	}
 
-	pgut_command(conn, "RESET lock_timeout", 0, NULL);
+	pgut_command(conn, "RESET " REPACK_LOCK_TIMEOUT, 0, NULL);
 	return ret;
 }
 
@@ -2099,6 +2151,10 @@ repack_table_indexes(PGresult *index_details)
 	table = getoid(index_details, 0, 3);
 	params[1] = utoa(table, buffer[1]);
 	params[2] = tablespace;
+
+#ifdef REPACK_OPENGAUSS
+	command("SELECT repack.check_table($1::oid)", 1, &params[1]);
+#endif
 	schema_name = getstr(index_details, 0, 5);
 	/* table_name is schema-qualified */
 	table_name = getstr(index_details, 0, 4);
@@ -2106,7 +2162,7 @@ repack_table_indexes(PGresult *index_details)
 	/* Keep track of which of the table's indexes we have successfully
 	 * repacked, so that we may DROP only those indexes.
 	 */
-	if (!(repacked_indexes = calloc(num, sizeof(bool))))
+	if (!(repacked_indexes = (bool *) calloc(num, sizeof(bool))))
 		ereport(ERROR, (errcode(ENOMEM),
 						errmsg("Unable to calloc repacked_indexes")));
 
