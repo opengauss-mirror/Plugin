@@ -10,3 +10,5 @@ tmp_check/
 tmp_check_iso/
 output_iso/
 log/
+
+build-og/

@@ -1,0 +1,39 @@
+REGRESS = opengauss_basic
+MODULE_big = pg_net
+OBJS = build-kernel/src/core.o build-kernel/src/errors.o build-kernel/src/event.o build-kernel/src/util.o build-kernel/src/worker.o build-kernel/src/opengauss.o
+EXTENSION = pg_net
+DATA = $(wildcard sql/pg_net--*--*.sql)
+PG_CPPFLAGS +=
+EXTENSION = build-kernel/pg_net
+DATA_built = build-kernel/pg_net--0.19.5.sql
+EXTRA_CLEAN += build-kernel/pg_net.control
+PG_CPPFLAGS += -I$(LIBCURL_INCLUDE_PATH) -DEXTVERSION=\"0.19.5\"
+# Native configure/Make builds: inherit the kernel's configuration and ABI.
+.DEFAULT_GOAL := all
+subdir = contrib/$(notdir $(CURDIR))
+top_builddir = ../..
+include $(top_builddir)/src/Makefile.global
+include $(top_srcdir)/contrib/contrib-global.mk
+
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC
+
+# PostgreSQL imports retain .c names but use openGauss's C++ compiler.
+build-kernel/%.o: %.c $(wildcard *.h include/*.h src/*.h)
+	@$(MKDIR_P) $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++ -c $< -o $@
+
+build-kernel/%.control: %.control
+	@$(MKDIR_P) $(dir $@)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+
+SHLIB_LINK += -L$(LIBCURL_LIB_PATH) -lcurl -lpthread
+
+build-kernel/pg_net.control: pg_net.control.in
+	@$(MKDIR_P) $(dir $@)
+	sed 's/@EXTVERSION@/0.19.5/g' $< > $@
+build-kernel/pg_net--0.19.5.sql: sql/pg_net.sql
+	@$(MKDIR_P) $(dir $@)
+	cp $< $@
+install:
+	$(INSTALL_DATA) LICENSE '$(DESTDIR)$(datadir)/extension/pg_net.LICENSE'

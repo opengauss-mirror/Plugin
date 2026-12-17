@@ -7,23 +7,24 @@
 
 #ifdef WAIT_USE_EPOLL
 
-static int timerfd = 0;
-static bool timer_created = false;
+static THR_LOCAL int timerfd = -1;
+static THR_LOCAL bool timer_created = false;
 
 typedef struct epoll_event epoll_event;
 typedef struct itimerspec itimerspec;
 
-inline int wait_event(int fd, event *events, size_t maxevents, int timeout_milliseconds){
+int wait_event(int fd, event *events, size_t maxevents, int timeout_milliseconds){
   return epoll_wait(fd, events, maxevents, timeout_milliseconds);
 }
 
-inline int event_monitor(){
+int event_monitor(){
   return epoll_create1(0);
 }
 
 void ev_monitor_close(WorkerState *wstate){
   close(wstate->epfd);
-  close(timerfd);
+  if (timerfd >= 0) close(timerfd);
+  timerfd = -1; timer_created = false;
 }
 
 int multi_timer_cb(__attribute__ ((unused)) CURLM *multi, long timeout_ms, WorkerState *wstate) {
@@ -32,35 +33,22 @@ int multi_timer_cb(__attribute__ ((unused)) CURLM *multi, long timeout_ms, Worke
   if (!timer_created){
     timerfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
     if (timerfd < 0) {
-      ereport(ERROR, errmsg("Failed to create timerfd"));
+      ereport(ERROR, (errmsg("Failed to create timerfd")));
     }
-    timerfd_settime(timerfd, 0, &(itimerspec){}, NULL);
-    epoll_ctl(wstate->epfd, EPOLL_CTL_ADD, timerfd, &(epoll_event){.events = EPOLLIN, .data.fd = timerfd});
+    itimerspec zero = {}; timerfd_settime(timerfd, 0, &zero, NULL);
+    epoll_event timer_ev = {}; timer_ev.events=EPOLLIN; timer_ev.data.fd=timerfd;
+    epoll_ctl(wstate->epfd, EPOLL_CTL_ADD, timerfd, &timer_ev);
 
     timer_created = true;
   }
 
-  itimerspec its =
-    timeout_ms > 0 ?
-    // assign the timeout normally
-    (itimerspec){
-      .it_value.tv_sec = timeout_ms / 1000,
-      .it_value.tv_nsec = (timeout_ms % 1000) * 1000 * 1000,
-    }:
-    timeout_ms == 0 ?
-    /* libcurl wants us to timeout now, however setting both fields of
-     * new_value.it_value to zero disarms the timer. The closest we can
-     * do is to schedule the timer to fire in 1 ns. */
-    (itimerspec){
-      .it_value.tv_sec = 0,
-      .it_value.tv_nsec = 1,
-    }:
-     // libcurl passes a -1 to indicate the timer should be deleted
-    (itimerspec){};
+  itimerspec its = {};
+  if (timeout_ms>0) { its.it_value.tv_sec=timeout_ms/1000; its.it_value.tv_nsec=(timeout_ms%1000)*1000000; }
+  else if (timeout_ms==0) its.it_value.tv_nsec=1;
 
   int no_flags = 0;
   if (timerfd_settime(timerfd, no_flags, &its, NULL) < 0) {
-    ereport(ERROR, errmsg("timerfd_settime failed"));
+    ereport(ERROR, (errmsg("timerfd_settime failed")));
   }
 
   return 0;
@@ -73,7 +61,7 @@ int multi_socket_cb(__attribute__ ((unused)) CURL *easy, curl_socket_t sockfd, i
   int epoll_op;
   if(!socketp){
     epoll_op = EPOLL_CTL_ADD;
-    bool *socket_exists = palloc(sizeof(bool));
+    bool *socket_exists = (bool *)palloc(sizeof(bool));
     curl_multi_assign(wstate->curl_mhandle, sockfd, socket_exists);
   } else if (what == CURL_POLL_REMOVE){
     epoll_op = EPOLL_CTL_DEL;
@@ -83,22 +71,16 @@ int multi_socket_cb(__attribute__ ((unused)) CURL *easy, curl_socket_t sockfd, i
     epoll_op = EPOLL_CTL_MOD;
   }
 
-  epoll_event ev = {
-    .data.fd = sockfd,
-    .events =
-      (what & CURL_POLL_IN) ?
-      EPOLLIN:
-      (what & CURL_POLL_OUT) ?
-      EPOLLOUT:
-      0, // no event is assigned since here we get CURL_POLL_REMOVE and the sockfd will be removed
-  };
+  epoll_event ev = {};
+  ev.data.fd=sockfd;
+  ev.events=((what & CURL_POLL_IN) ? EPOLLIN : 0) | ((what & CURL_POLL_OUT) ? EPOLLOUT : 0);
 
   // epoll_ctl will copy ev, so there's no need to do palloc for the epoll_event
   // https://github.com/torvalds/linux/blob/e32cde8d2bd7d251a8f9b434143977ddf13dcec6/fs/eventpoll.c#L2408-L2418
   if (epoll_ctl(wstate->epfd, epoll_op, sockfd, &ev) < 0) {
     int e = errno;
     static char *opstrs[] = { "NONE", "EPOLL_CTL_ADD", "EPOLL_CTL_DEL", "EPOLL_CTL_MOD" };
-    ereport(ERROR, errmsg("epoll_ctl with %s failed when receiving %s for sockfd %d: %s", whatstrs[what], opstrs[epoll_op], sockfd, strerror(e)));
+    ereport(ERROR, (errmsg("epoll_ctl with %s failed when receiving %s for sockfd %d: %s", whatstrs[what], opstrs[epoll_op], sockfd, strerror(e))));
   }
 
   return 0;
@@ -158,7 +140,7 @@ int multi_timer_cb(__attribute__ ((unused)) CURLM *multi, long timeout_ms, Worke
 
   if (kevent(wstate->epfd, &timer_event, 1, NULL, 0, NULL) < 0) {
     int save_errno = errno;
-    ereport(ERROR, errmsg("kevent with EVFILT_TIMER failed: %s", strerror(save_errno)));
+    ereport(ERROR, (errmsg("kevent with EVFILT_TIMER failed: %s", strerror(save_errno))));
   }
 
   return 0;
@@ -200,7 +182,7 @@ int multi_socket_cb(__attribute__ ((unused)) CURL *easy, curl_socket_t sockfd, i
 
   if (kevent(wstate->epfd, &ev[0], count, NULL, 0, NULL) < 0) {
     int save_errno = errno;
-    ereport(ERROR, errmsg("kevent with %s failed for sockfd %d: %s", whatstrs[what], sockfd, strerror(save_errno)));
+    ereport(ERROR, (errmsg("kevent with %s failed for sockfd %d: %s", whatstrs[what], sockfd, strerror(save_errno))));
   }
 
   return 0;

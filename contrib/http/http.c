@@ -43,6 +43,9 @@
 #include <postgres.h>
 #include <fmgr.h>
 #include <funcapi.h>
+#include <access/heapam.h>
+#include <storage/ipc.h>
+#include <pthread.h>
 #include <access/genam.h>
 #include <access/htup.h>
 #include <access/sysattr.h>
@@ -141,7 +144,7 @@ typedef struct {
 
 /* CURLOPT values we allow user to set at run-time */
 /* Be careful adding these, as they can be a security risk */
-static http_curlopt settable_curlopts[] = {
+static THR_LOCAL http_curlopt settable_curlopts[] = {
 	{ "CURLOPT_CAINFO", NULL, CURLOPT_CAINFO, CURLOPT_STRING, false },
 	{ "CURLOPT_TIMEOUT", NULL, CURLOPT_TIMEOUT, CURLOPT_LONG, false },
 	{ "CURLOPT_TIMEOUT_MS", NULL, CURLOPT_TIMEOUT_MS, CURLOPT_LONG, false },
@@ -185,21 +188,21 @@ static http_curlopt settable_curlopts[] = {
 	{ "CURLOPT_PROXY_TLSAUTH_PASSWORD", NULL, CURLOPT_PROXY_TLSAUTH_PASSWORD, CURLOPT_STRING, false },
 	{ "CURLOPT_PROXY_TLSAUTH_TYPE", NULL, CURLOPT_PROXY_TLSAUTH_TYPE, CURLOPT_STRING, false },
 #endif
-	{ NULL, NULL, 0, 0, false } /* Array null terminator */
+	{ NULL, NULL, (CURLoption)0, (http_curlopt_type)0, false } /* Array null terminator */
 };
 
 /* Function signatures */
-void _PG_init(void);
-void _PG_fini(void);
+extern "C" void _PG_init(void);
+extern "C" void _PG_fini(void);
 static size_t http_writeback(void *contents, size_t size, size_t nmemb, void *userp);
 static size_t http_readback(void *buffer, size_t size, size_t nitems, void *instream);
 
 /* Global variables */
-bool g_use_keepalive;
-int g_timeout_msec;
+THR_LOCAL bool g_use_keepalive;
+THR_LOCAL int g_timeout_msec;
 
-CURL * g_http_handle = NULL;
-List * g_curl_opts = NIL;
+THR_LOCAL CURL * g_http_handle = NULL;
+THR_LOCAL List * g_curl_opts = NIL;
 
 /*
 * Interrupt support is dependent on CURLOPT_XFERINFOFUNCTION which is
@@ -207,8 +210,8 @@ List * g_curl_opts = NIL;
 */
 #if LIBCURL_VERSION_NUM >= 0x072700 /* 7.39.0 */
 
-pqsigfunc pgsql_interrupt_handler = NULL;
-int http_interrupt_requested = 0;
+
+THR_LOCAL int http_interrupt_requested = 0;
 
 /*
 * To support request interruption, we have libcurl run the progress meter
@@ -227,7 +230,7 @@ http_progress_callback(void *clientp, curl_off_t dltotal, curl_off_t dlnow, curl
 	}
 #endif
 	/* elog(DEBUG3, "http_interrupt_requested = %d", http_interrupt_requested); */
-	return http_interrupt_requested;
+	return InterruptPending || t_thrd.int_cxt.QueryCancelPending || t_thrd.int_cxt.ProcDiePending;
 }
 
 /*
@@ -235,15 +238,6 @@ http_progress_callback(void *clientp, curl_off_t dltotal, curl_off_t dlnow, curl
 * capture SIGINT and set our local interupt flag so that
 * libcurl will eventually notice that a cancel is requested
 */
-static void
-http_interrupt_handler(int sig)
-{
-	/* Handle the signal here */
-	elog(DEBUG2, "http_interrupt_handler: sig=%d", sig);
-	http_interrupt_requested = sig;
-	pgsql_interrupt_handler(sig);
-	return;
-}
 #endif /* 7.39.0 */
 
 #undef HTTP_MEM_CALLBACKS
@@ -282,6 +276,14 @@ http_malloc(size_t sz)
 }
 #endif
 
+
+static pthread_once_t http_curl_once = PTHREAD_ONCE_INIT;
+static void http_curl_init_once(void) { curl_global_init(CURL_GLOBAL_ALL); }
+static void http_backend_exit(int code, Datum arg)
+{
+    if (g_http_handle) curl_easy_cleanup(g_http_handle);
+    g_http_handle = NULL;
+}
 
 /* Startup */
 void _PG_init(void)
@@ -324,26 +326,16 @@ void _PG_init(void)
 	curl_global_init_mem(CURL_GLOBAL_ALL, http_malloc, http_free, http_realloc, pstrdup, http_calloc);
 #else
 	/* Set up Curl! */
-	curl_global_init(CURL_GLOBAL_ALL);
+	pthread_once(&http_curl_once, http_curl_init_once);
 #endif
 
 
-#if LIBCURL_VERSION_NUM >= 0x072700 /* 7.39.0 */
-	/* Register our interrupt handler (http_handle_interrupt) */
-	/* and store the existing one so we can call it when we're */
-	/* through with our work */
-	pgsql_interrupt_handler = pqsignal(SIGINT, http_interrupt_handler);
-	http_interrupt_requested = 0;
-#endif
+	on_proc_exit(http_backend_exit, 0);
 }
 
 /* Tear-down */
 void _PG_fini(void)
 {
-#if LIBCURL_VERSION_NUM >= 0x072700
-	/* Re-register the original signal handler */
-	pqsignal(SIGINT, pgsql_interrupt_handler);
-#endif
 
 	if (g_http_handle)
 	{
@@ -351,7 +343,7 @@ void _PG_fini(void)
 		g_http_handle = NULL;
 	}
 
-	curl_global_cleanup();
+	/* libcurl state is process-wide and shared by other backend threads. */
 	elog(NOTICE, "Goodbye from HTTP %s", HTTP_VERSION);
 }
 
@@ -441,8 +433,8 @@ header_tuple(TupleDesc header_tuple_desc, const char *field, const char *value)
 
 	/* Prepare our return object */
 	ncolumns = header_tuple_desc->natts;
-	header_values = palloc0(sizeof(Datum)*ncolumns);
-	header_nulls = palloc0(sizeof(bool)*ncolumns);
+	header_values = (Datum *) palloc0(sizeof(Datum)*ncolumns);
+	header_nulls = (bool *) palloc0(sizeof(bool)*ncolumns);
 
 	header_values[HEADER_FIELD] = CStringGetTextDatum(field);
 	header_nulls[HEADER_FIELD] = false;
@@ -512,7 +504,7 @@ header_array_to_slist(ArrayType *array, struct curl_slist *headers)
 	bool isnull;
 
 #if PG_VERSION_NUM >= 90500
-	iterator = array_create_iterator(array, 0, NULL);
+	iterator = array_create_iterator(array, 0);
 #else
 	iterator = array_create_iterator(array, 0);
 #endif
@@ -574,7 +566,7 @@ header_array_to_slist(ArrayType *array, struct curl_slist *headers)
 			else
 				header_val = TextDatumGetCString(values[HEADER_VALUE]);
 			total_len = strlen(header_val) + strlen(header_fld) + sizeof(char) + sizeof(": ");
-			buffer = palloc(total_len);
+			buffer = (char *) palloc(total_len);
 			if (buffer)
 			{
 				snprintf(buffer, total_len, "%s: %s", header_fld, header_val);
@@ -603,7 +595,7 @@ header_array_to_slist(ArrayType *array, struct curl_slist *headers)
  * This function is now exposed in PG16 and above
  * so no need to redefine it for PG16 and above
  */
-#if PG_VERSION_NUM < 160000
+#if 0 /* openGauss already exports get_extension_schema */
 /**
 * Look up the namespace the extension is installed in
 */
@@ -699,7 +691,7 @@ header_string_to_array(StringInfo si)
 	/* Array building */
 	size_t arr_nelems = 0;
 	size_t arr_elems_size = 8;
-	Datum *arr_elems = palloc0(arr_elems_size*sizeof(Datum));
+	Datum *arr_elems = (Datum *) palloc0(arr_elems_size*sizeof(Datum));
 	Oid elem_type;
 	int16 elem_len;
 	bool elem_byval;
@@ -752,7 +744,7 @@ header_string_to_array(StringInfo si)
 		if ( arr_nelems >= arr_elems_size )
 		{
 			arr_elems_size *= 2;
-			arr_elems = repalloc(arr_elems, arr_elems_size*sizeof(Datum));
+			arr_elems = (Datum *) repalloc(arr_elems, arr_elems_size*sizeof(Datum));
 		}
 		arr_elems[arr_nelems] = header_tuple(header_tuple_desc, rv1, rv2);
 		arr_nelems++;
@@ -865,7 +857,7 @@ http_get_handle()
 /**
 * User-defined Curl option reset.
 */
-Datum http_reset_curlopt(PG_FUNCTION_ARGS);
+extern "C" Datum http_reset_curlopt(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(http_reset_curlopt);
 Datum http_reset_curlopt(PG_FUNCTION_ARGS)
 {
@@ -886,7 +878,7 @@ Datum http_reset_curlopt(PG_FUNCTION_ARGS)
 	PG_RETURN_BOOL(true);
 }
 
-Datum http_list_curlopt(PG_FUNCTION_ARGS);
+extern "C" Datum http_list_curlopt(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(http_list_curlopt);
 Datum http_list_curlopt(PG_FUNCTION_ARGS)
 {
@@ -905,7 +897,7 @@ Datum http_list_curlopt(PG_FUNCTION_ARGS)
         funcctx = SRF_FIRSTCALL_INIT();
 		newcontext = funcctx->multi_call_memory_ctx;
 		oldcontext = MemoryContextSwitchTo(newcontext);
-		state = palloc0(sizeof(*state));
+		state = (list_state *) palloc0(sizeof(*state));
 		funcctx->user_fctx = state;
 		if(get_call_result_type(fcinfo, 0, &funcctx->tuple_desc) != TYPEFUNC_COMPOSITE)
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -916,7 +908,7 @@ Datum http_list_curlopt(PG_FUNCTION_ARGS)
     }
 
     funcctx = SRF_PERCALL_SETUP();
-    state = funcctx->user_fctx;
+    state = (list_state *) funcctx->user_fctx;
 
 	while (1)
 	{
@@ -944,7 +936,7 @@ Datum http_list_curlopt(PG_FUNCTION_ARGS)
 /**
 * User-defined Curl option handling.
 */
-Datum http_set_curlopt(PG_FUNCTION_ARGS);
+extern "C" Datum http_set_curlopt(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(http_set_curlopt);
 Datum http_set_curlopt(PG_FUNCTION_ARGS)
 {
@@ -975,9 +967,16 @@ Datum http_set_curlopt(PG_FUNCTION_ARGS)
 		if (!opt->curlopt_str) break;
 		if (strcasecmp(opt->curlopt_str, curlopt) == 0)
 		{
-			if (opt->curlopt_val) pfree(opt->curlopt_val);
-			opt->curlopt_val = MemoryContextStrdup(CacheMemoryContext, value);
-			PG_RETURN_BOOL(set_curlopt(handle, opt));
+            /* Keep the previous option intact if libcurl rejects the value. */
+            http_curlopt candidate = *opt;
+            candidate.curlopt_val = value;
+            bool applied = set_curlopt(handle, &candidate);
+            if (applied) {
+                char *saved = MemoryContextStrdup(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_CBB), value);
+                if (opt->curlopt_val) pfree(opt->curlopt_val);
+                opt->curlopt_val = saved;
+            }
+            PG_RETURN_BOOL(applied);
 		}
 	}
 
@@ -990,7 +989,7 @@ Datum http_set_curlopt(PG_FUNCTION_ARGS)
 * Master HTTP request function, takes in an http_request tuple and outputs
 * an http_response tuple.
 */
-Datum http_request(PG_FUNCTION_ARGS);
+extern "C" Datum http_request(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(http_request);
 Datum http_request(PG_FUNCTION_ARGS)
 {
@@ -1017,7 +1016,7 @@ Datum http_request(PG_FUNCTION_ARGS)
 	StringInfoData si_headers;
 	StringInfoData si_read;
 
-	int http_return;
+	CURLcode http_return;
 	long long_status;
 	int status;
 	char *content_type = NULL;
@@ -1262,23 +1261,8 @@ Datum http_request(PG_FUNCTION_ARGS)
 		curl_easy_cleanup(g_http_handle);
 		g_http_handle = NULL;
 
-#if LIBCURL_VERSION_NUM >= 0x072700 /* 7.39.0 */
-		/*
-		* If the request was aborted by an interrupt request
-		* we need to ensure that the interrupt signal
-		* is in turn sent to the downstream interrupt handler
-		* that we stored when we set up our own handler.
-		*/
-		if (http_return == CURLE_ABORTED_BY_CALLBACK &&
-			pgsql_interrupt_handler &&
-			http_interrupt_requested)
-		{
-			elog(DEBUG2, "calling pgsql_interrupt_handler");
-			(*pgsql_interrupt_handler)(http_interrupt_requested);
-			http_interrupt_requested = 0;
-			elog(ERROR, "HTTP request cancelled");
-		}
-#endif
+		if (http_return == CURLE_ABORTED_BY_CALLBACK)
+			CHECK_FOR_INTERRUPTS();
 
 		http_error(http_return, http_error_buffer);
 	}
@@ -1300,8 +1284,8 @@ Datum http_request(PG_FUNCTION_ARGS)
     }
 
 	ncolumns = tup_desc->natts;
-	values = palloc0(sizeof(Datum)*ncolumns);
-	nulls = palloc0(sizeof(bool)*ncolumns);
+	values = (Datum *) palloc0(sizeof(Datum)*ncolumns);
+	nulls = (bool *) palloc0(sizeof(bool)*ncolumns);
 
 	/* Status code */
 	status = long_status;
@@ -1445,7 +1429,7 @@ urlencode_cstr(const char* str_in, size_t str_in_len)
 
 	/* Prepare the output string, encoding can fluff the ouput */
 	/* considerably */
-	str_out = palloc0(str_in_len * 4);
+	str_out = (char *) palloc0(str_in_len * 4);
 	ptr = str_out;
 
 	for (i = 0; i < str_in_len; i++)
@@ -1489,7 +1473,7 @@ urlencode_cstr(const char* str_in, size_t str_in_len)
 * Utility function for users building URL encoded requests, applies
 * standard URL encoding to an input string.
 */
-Datum urlencode(PG_FUNCTION_ARGS);
+extern "C" Datum urlencode(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(urlencode);
 Datum urlencode(PG_FUNCTION_ARGS)
 {
@@ -1507,7 +1491,7 @@ Datum urlencode(PG_FUNCTION_ARGS)
 * to be fed into urlencode and return a correctly
 * encoded data string.
 */
-Datum urlencode_jsonb(PG_FUNCTION_ARGS);
+extern "C" Datum urlencode_jsonb(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(urlencode_jsonb);
 Datum urlencode_jsonb(PG_FUNCTION_ARGS)
 {
@@ -1515,7 +1499,7 @@ Datum urlencode_jsonb(PG_FUNCTION_ARGS)
 	Jsonb* jb = PG_GETARG_JSONB_P(0);
 	JsonbIterator *it;
 	JsonbValue v;
-	JsonbIteratorToken r;
+	int r;
 	StringInfoData si;
 	size_t count = 0;
 
@@ -1529,7 +1513,7 @@ Datum urlencode_jsonb(PG_FUNCTION_ARGS)
 	/* Buffer to write complete output into */
 	initStringInfo(&si);
 
-	it = JsonbIteratorInit(&jb->root);
+	it = JsonbIteratorInit((JsonbSuperHeader)&jb->superheader);
 	while ((r = JsonbIteratorNext(&it, &v, skipNested)) != WJB_DONE)
 	{
 		skipNested = true;
@@ -1539,37 +1523,37 @@ Datum urlencode_jsonb(PG_FUNCTION_ARGS)
 			char *key, *key_enc, *value, *value_enc;
 
 			/* Skip zero-length key */
-			if(!v.val.string.len) continue;
+			if(!v.string.len) continue;
 
 			/* Read and encode the key */
-			key = pnstrdup(v.val.string.val, v.val.string.len);
-			key_enc = urlencode_cstr(v.val.string.val, v.val.string.len);
+			key = pnstrdup(v.string.val, v.string.len);
+			key_enc = urlencode_cstr(v.string.val, v.string.len);
 
 			/* Read the value for this key */
 #if PG_VERSION_NUM < 130000
 			{
 			    JsonbValue  k;
 			    k.type = jbvString;
-			    k.val.string.val = key;
-			    k.val.string.len = strlen(key);
-			    v = *findJsonbValueFromContainer(&jb->root, JB_FOBJECT, &k);
+			    k.string.val = key;
+			    k.string.len = strlen(key);
+			    v = *findJsonbValueFromSuperHeader((JsonbSuperHeader)&jb->superheader, JB_FOBJECT, NULL, &k);
 			}
 #else
-			getKeyJsonValueFromContainer(&jb->root, key, strlen(key), &v);
+			getKeyJsonValueFromContainer((JsonbSuperHeader)&jb->superheader, key, strlen(key), &v);
 #endif
 			/* Read and encode the value */
  			switch(v.type)
  			{
  				case jbvString: {
- 					value = pnstrdup(v.val.string.val, v.val.string.len);
+ 					value = pnstrdup(v.string.val, v.string.len);
 					break;
  				}
  				case jbvNumeric: {
- 					value = numeric_normalize(v.val.numeric);
+ 					value = numeric_normalize(v.numeric);
 					break;
  				}
  				case jbvBool: {
-					value = pstrdup(v.val.boolean ? "true" : "false");
+					value = pstrdup(v.boolean ? "true" : "false");
 					break;
  				}
  				case jbvNull: {
@@ -1601,22 +1585,22 @@ Datum urlencode_jsonb(PG_FUNCTION_ARGS)
 		PG_RETURN_NULL();
 }
 
-Datum bytea_to_text(PG_FUNCTION_ARGS);
+extern "C" Datum bytea_to_text(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(bytea_to_text);
 Datum bytea_to_text(PG_FUNCTION_ARGS)
 {
 	bytea *b = PG_GETARG_BYTEA_P(0);
-	text *t = palloc(VARSIZE_ANY(b));
+	text *t = (text *) palloc(VARSIZE_ANY(b));
 	memcpy(t, b, VARSIZE(b));
 	PG_RETURN_TEXT_P(t);
 }
 
-Datum text_to_bytea(PG_FUNCTION_ARGS);
+extern "C" Datum text_to_bytea(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(text_to_bytea);
 Datum text_to_bytea(PG_FUNCTION_ARGS)
 {
 	text *t = PG_GETARG_TEXT_P(0);
-	bytea *b = palloc(VARSIZE_ANY(t));
+	bytea *b = (bytea *) palloc(VARSIZE_ANY(t));
 	memcpy(b, t, VARSIZE(t));
 	PG_RETURN_TEXT_P(b);
 }

@@ -12,7 +12,7 @@ typedef struct {
   pg_atomic_uint32  should_wake;
   pg_atomic_uint32  status;
   Latch*            shared_latch;
-  ConditionVariable cv;
+
   int               epfd;
   CURLM             *curl_mhandle;
 } WorkerState;
@@ -26,3 +26,5 @@ void insert_curl_responses(WorkerState *wstate, MemoryContext curl_memctx);
 void set_curl_mhandle(WorkerState *wstate);
 
 #endif
+
+void cleanup_curl_requests(WorkerState *);

@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <string.h>
 #include <inttypes.h>
+#include <ctype.h>
 
 #include "pg_prelude.h"
 #include "curl_prelude.h"
@@ -10,11 +11,85 @@
 #include "errors.h"
 
 typedef struct {
+  char *name;
+  StringInfo value;
+} ResponseHeader;
+
+typedef struct {
   int64 id;
   StringInfo body;
   struct curl_slist* request_headers;
   int32 timeout_milliseconds;
+  MemoryContext memory_context;
+  List *response_headers;
+  bool capture_headers;
+  bool headers_complete;
 } CurlData;
+
+static THR_LOCAL List *active_handles = NIL;
+
+/* Use the long-established header callback instead of libcurl 7.83's header
+ * API. Keep the upstream request=0 behavior: collect the first non-1xx
+ * response's headers, excluding redirects' later responses and trailers. */
+static size_t
+header_cb(char *contents, size_t size, size_t nmemb, void *userp)
+{
+  CurlData *cdata = (CurlData *) userp;
+  if (size && nmemb > ((size_t) -1) / size)
+    return 0;
+  size_t length = size * nmemb;
+  size_t end = length;
+  while (end && (contents[end - 1] == '\r' || contents[end - 1] == '\n'))
+    --end;
+
+  if (end >= 5 && memcmp(contents, "HTTP/", 5) == 0) {
+    const char *space = (const char *) memchr(contents, ' ', end);
+    int status = 0;
+    if (space && contents + end - space >= 4 &&
+        isdigit((unsigned char) space[1]) && isdigit((unsigned char) space[2]) &&
+        isdigit((unsigned char) space[3]))
+      status = (space[1] - '0') * 100 + (space[2] - '0') * 10 + space[3] - '0';
+    cdata->capture_headers = !cdata->headers_complete && status >= 200;
+    return length;
+  }
+  if (!end) {
+    if (cdata->capture_headers)
+      cdata->headers_complete = true;
+    cdata->capture_headers = false;
+    return length;
+  }
+  if (!cdata->capture_headers)
+    return length;
+
+  MemoryContext old_ctx = MemoryContextSwitchTo(cdata->memory_context);
+  while (end && isspace((unsigned char) contents[end - 1]))
+    --end;
+  if ((contents[0] == ' ' || contents[0] == '\t') && cdata->response_headers) {
+    /* Obsolete folded fields are still accepted by libcurl; retain one
+     * separating blank, matching the newer header API's unfolding. */
+    size_t start = 0;
+    while (start + 1 < end &&
+           (contents[start] == ' ' || contents[start] == '\t') &&
+           (contents[start + 1] == ' ' || contents[start + 1] == '\t'))
+      ++start;
+    ResponseHeader *previous = (ResponseHeader *) llast(cdata->response_headers);
+    appendBinaryStringInfo(previous->value, contents + start, (int) (end - start));
+  } else {
+    const char *colon = (const char *) memchr(contents, ':', end);
+    if (colon && colon != contents) {
+      size_t start = colon - contents + 1;
+      while (start < end && (contents[start] == ' ' || contents[start] == '\t'))
+        ++start;
+      ResponseHeader *header = (ResponseHeader *) palloc(sizeof(ResponseHeader));
+      header->name = pnstrdup(contents, colon - contents);
+      header->value = makeStringInfo();
+      appendBinaryStringInfo(header->value, contents + start, (int) (end - start));
+      cdata->response_headers = lappend(cdata->response_headers, header);
+    }
+  }
+  MemoryContextSwitchTo(old_ctx);
+  return length;
+}
 
 static size_t
 body_cb(void *contents, size_t size, size_t nmemb, void *userp)
@@ -52,9 +127,10 @@ static struct curl_slist *pg_text_array_to_slist(ArrayType *array,
 static void init_curl_handle(CURLM *curl_mhandle, MemoryContext curl_memctx, int64 id, Datum urlBin, NullableDatum bodyBin, NullableDatum headersBin, Datum methodBin, int32 timeout_milliseconds){
   MemoryContext old_ctx = MemoryContextSwitchTo(curl_memctx);
 
-  CurlData *cdata = palloc(sizeof(CurlData));
+  CurlData *cdata = (CurlData *) palloc0(sizeof(CurlData));
   cdata->id   = id;
   cdata->body = makeStringInfo();
+  cdata->memory_context = curl_memctx;
 
   cdata->timeout_milliseconds = timeout_milliseconds;
 
@@ -75,12 +151,12 @@ static void init_curl_handle(CURLM *curl_mhandle, MemoryContext curl_memctx, int
 
   char *method = TextDatumGetCString(methodBin);
   if (strcasecmp(method, "GET") != 0 && strcasecmp(method, "POST") != 0 && strcasecmp(method, "DELETE") != 0) {
-    ereport(ERROR, errmsg("Unsupported request method %s", method));
+    ereport(ERROR, (errmsg("Unsupported request method %s", method)));
   }
 
   CURL *curl_ez_handle = curl_easy_init();
   if(!curl_ez_handle)
-    ereport(ERROR, errmsg("curl_easy_init()"));
+    ereport(ERROR, (errmsg("curl_easy_init()")));
 
   if (strcasecmp(method, "GET") == 0) {
     if (reqBody) {
@@ -108,13 +184,16 @@ static void init_curl_handle(CURLM *curl_mhandle, MemoryContext curl_memctx, int
 
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_WRITEFUNCTION, body_cb);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_WRITEDATA, cdata);
+  EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_HEADERFUNCTION, header_cb);
+  EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_HEADERDATA, cdata);
+  EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_HEADER, 0L);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_URL, url);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_HTTPHEADER, cdata->request_headers);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_TIMEOUT_MS, (long) cdata->timeout_milliseconds);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_PRIVATE, cdata);
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_FOLLOWLOCATION, (long) true);
-  if (log_min_messages <= DEBUG2)
+  if (u_sess->attr.attr_common.log_min_messages <= DEBUG2)
     EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_VERBOSE, 1L);
 #if LIBCURL_VERSION_NUM >= 0x075500 /* libcurl 7.85.0 */
   EREPORT_CURL_SETOPT(curl_ez_handle, CURLOPT_PROTOCOLS_STR, "http,https");
@@ -126,6 +205,7 @@ static void init_curl_handle(CURLM *curl_mhandle, MemoryContext curl_memctx, int
     curl_multi_add_handle(curl_mhandle, curl_ez_handle)
   );
 
+  active_handles = lappend(active_handles, curl_ez_handle);
   MemoryContextSwitchTo(old_ctx);
 }
 
@@ -139,7 +219,7 @@ void set_curl_mhandle(WorkerState *wstate){
 uint64 delete_expired_responses(char *ttl, int batch_size){
   SPI_connect();
 
-  int ret_code = SPI_execute_with_args("\
+  int ret_code = NetSPIExecute("\
     WITH\
     rows AS (\
       SELECT ctid\
@@ -151,17 +231,17 @@ uint64 delete_expired_responses(char *ttl, int batch_size){
     DELETE FROM net._http_response r\
     USING rows WHERE r.ctid = rows.ctid",
     2,
-    (Oid[]){INTERVALOID, INT4OID},
-    (Datum[]){
+    std::initializer_list<Oid>{INTERVALOID, INT4OID}.begin(),
+    std::initializer_list<Datum>{
       DirectFunctionCall3(interval_in, CStringGetDatum(ttl), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1))
     , Int32GetDatum(batch_size)
-    }, NULL, false, 0);
+    }.begin(), NULL, false, 0);
 
   uint64 affected_rows = SPI_processed;
 
   if (ret_code != SPI_OK_DELETE)
   {
-    ereport(ERROR, errmsg("Error expiring response table rows: %s", SPI_result_code_string(ret_code)));
+    ereport(ERROR, (errmsg("Error expiring response table rows: %s", SPI_result_code_string(ret_code))));
   }
 
   SPI_finish();
@@ -179,16 +259,16 @@ static void insert_failure_response(CURL *ez_handle, CURLcode return_code, int64
     error_msg = curl_easy_strerror(return_code);
   }
 
-  int ret_code = SPI_execute_with_args("\
+  int ret_code = NetSPIExecute("\
       insert into net._http_response(id, error_msg) values ($1, $2)",
       2,
-      (Oid[]){INT8OID, CSTRINGOID},
-      (Datum[]){Int64GetDatum(id), CStringGetDatum(error_msg)},
+      std::initializer_list<Oid>{INT8OID, CSTRINGOID}.begin(),
+      std::initializer_list<Datum>{Int64GetDatum(id), CStringGetDatum(error_msg)}.begin(),
       NULL, false, 1);
 
   if (ret_code != SPI_OK_INSERT)
   {
-    ereport(ERROR, errmsg("Error when inserting failed response: %s", SPI_result_code_string(ret_code)));
+    ereport(ERROR, (errmsg("Error when inserting failed response: %s", SPI_result_code_string(ret_code))));
   }
 
   SPI_finish();
@@ -197,28 +277,24 @@ static void insert_failure_response(CURL *ez_handle, CURLcode return_code, int64
 static void insert_success_response(CurlData *cdata, long http_status_code, char *contentType, Jsonb *jsonb_headers){
   SPI_connect();
 
-  int ret_code = SPI_execute_with_args("\
+  int ret_code = NetSPIExecute("\
       insert into net._http_response(id, status_code, content, headers, content_type, timed_out) values ($1, $2, $3, $4, $5, $6)",
       6,
-      (Oid[]){INT8OID, INT4OID, CSTRINGOID, JSONBOID, CSTRINGOID, BOOLOID},
-      (Datum[]){
+      std::initializer_list<Oid>{INT8OID, INT4OID, CSTRINGOID, JSONBOID, CSTRINGOID, BOOLOID}.begin(),
+      std::initializer_list<Datum>{
         Int64GetDatum(cdata->id)
       , Int32GetDatum(http_status_code)
       , CStringGetDatum(cdata->body->data)
-      , JsonbPGetDatum(jsonb_headers)
+      , JsonbGetDatum(jsonb_headers)
       , CStringGetDatum(contentType)
       , BoolGetDatum(false) // timed_out is false here as it's a success
-      },
-      (char[6]){
-        ' '
-      , [2] = cdata->body->data[0] == '\0'? 'n' : ' '
-      , [4] = !contentType? 'n' :' '
-      },
+      }.begin(),
+      std::initializer_list<char>{' ', ' ', cdata->body->data[0] == '\0' ? 'n' : ' ', ' ', !contentType ? 'n' : ' ', ' '}.begin(),
       false, 1);
 
   if (ret_code != SPI_OK_INSERT)
   {
-    ereport(ERROR, errmsg("Error when inserting successful response: %s", SPI_result_code_string(ret_code)));
+    ereport(ERROR, (errmsg("Error when inserting successful response: %s", SPI_result_code_string(ret_code))));
   }
 
   SPI_finish();
@@ -227,7 +303,7 @@ static void insert_success_response(CurlData *cdata, long http_status_code, char
 uint64 consume_request_queue(CURLM *curl_mhandle, int batch_size, MemoryContext curl_memctx){
   SPI_connect();
 
-  int ret_code = SPI_execute_with_args("\
+  int ret_code = NetSPIExecute("\
     WITH\
     rows AS (\
       SELECT id\
@@ -239,12 +315,12 @@ uint64 consume_request_queue(CURLM *curl_mhandle, int batch_size, MemoryContext 
     USING rows WHERE q.id = rows.id\
     RETURNING q.id, q.method, q.url, timeout_milliseconds, array(select key || ': ' || value from jsonb_each_text(q.headers)), q.body",
     1,
-    (Oid[]){INT4OID},
-    (Datum[]){Int32GetDatum(batch_size)},
+    std::initializer_list<Oid>{INT4OID}.begin(),
+    std::initializer_list<Datum>{Int32GetDatum(batch_size)}.begin(),
     NULL, false, 0);
 
   if (ret_code != SPI_OK_DELETE_RETURNING)
-    ereport(ERROR, errmsg("Error getting http request queue: %s", SPI_result_code_string(ret_code)));
+    ereport(ERROR, (errmsg("Error getting http request queue: %s", SPI_result_code_string(ret_code))));
 
   uint64 affected_rows = SPI_processed;
 
@@ -286,20 +362,29 @@ static void pfree_curl_data(CurlData *cdata){
   pfree(cdata->body);
   if(cdata->request_headers) //curl_slist_free_all already handles the NULL case, but be explicit about it
     curl_slist_free_all(cdata->request_headers);
+  ListCell *cell;
+  foreach(cell, cdata->response_headers) {
+    ResponseHeader *header = (ResponseHeader *) lfirst(cell);
+    pfree(header->name);
+    pfree(header->value->data);
+    pfree(header->value);
+    pfree(header);
+  }
+  list_free(cdata->response_headers);
+  pfree(cdata);
 }
 
-static Jsonb *jsonb_headers_from_curl_handle(CURL *ez_handle){
-  struct curl_header *header, *prev = NULL;
-
+static Jsonb *jsonb_headers_from_curl_data(CurlData *cdata){
   JsonbParseState *headers = NULL;
   (void)pushJsonbValue(&headers, WJB_BEGIN_OBJECT, NULL);
 
-  while((header = curl_easy_nextheader(ez_handle, CURLH_HEADER, 0, prev))) {
-    JsonbValue key   = {.type = jbvString, .val = {.string = {.val = header->name,  .len = strlen(header->name)}}};
-    JsonbValue value = {.type = jbvString, .val = {.string = {.val = header->value, .len = strlen(header->value)}}};
+  ListCell *cell;
+  foreach(cell, cdata->response_headers) {
+    ResponseHeader *header = (ResponseHeader *) lfirst(cell);
+    JsonbValue key = {}; key.type=jbvString; key.string.val=header->name; key.string.len=strlen(header->name); key.estSize=sizeof(JEntry)+key.string.len;
+    JsonbValue value = {}; value.type=jbvString; value.string.val=header->value->data; value.string.len=header->value->len; value.estSize=sizeof(JEntry)+value.string.len;
     (void)pushJsonbValue(&headers, WJB_KEY,   &key);
     (void)pushJsonbValue(&headers, WJB_VALUE, &value);
-    prev = header;
   }
 
   Jsonb *jsonb_headers = JsonbValueToJsonb(pushJsonbValue(&headers, WJB_END_OBJECT, NULL));
@@ -330,22 +415,38 @@ void insert_curl_responses(WorkerState *wstate, MemoryContext curl_memctx){
         long http_status_code;
         EREPORT_CURL_GETINFO(ez_handle, CURLINFO_RESPONSE_CODE, &http_status_code);
 
-        Jsonb *jsonb_headers = jsonb_headers_from_curl_handle(ez_handle);
+        Jsonb *jsonb_headers = jsonb_headers_from_curl_data(cdata);
 
         insert_success_response(cdata, http_status_code, contentType, jsonb_headers);
 
-        pfree_curl_data(cdata);
+
       }
 
-      int res = curl_multi_remove_handle(curl_mhandle, ez_handle);
+      CURLMcode res = curl_multi_remove_handle(curl_mhandle, ez_handle);
       if(res != CURLM_OK)
-        ereport(ERROR, errmsg("curl_multi_remove_handle: %s", curl_multi_strerror(res)));
+        ereport(ERROR, (errmsg("curl_multi_remove_handle: %s", curl_multi_strerror(res))));
 
+      pfree_curl_data(cdata);
+      active_handles = list_delete_ptr(active_handles, ez_handle);
       curl_easy_cleanup(ez_handle);
     } else {
-      ereport(ERROR, errmsg("curl_multi_info_read(), CURLMsg=%d\n", msg->msg));
+      ereport(ERROR, (errmsg("curl_multi_info_read(), CURLMsg=%d\n", msg->msg)));
     }
   }
 
   MemoryContextSwitchTo(old_ctx);
+}
+
+/* Native workers share a process: release every easy handle on restart/error. */
+void cleanup_curl_requests(WorkerState *state) {
+  ListCell *cell;
+  foreach(cell, active_handles) {
+    CURL *handle = (CURL *) lfirst(cell);
+    CurlData *data = NULL;
+    curl_easy_getinfo(handle, CURLINFO_PRIVATE, &data);
+    if (data && data->request_headers) curl_slist_free_all(data->request_headers);
+    curl_multi_remove_handle(state->curl_mhandle, handle);
+    curl_easy_cleanup(handle);
+  }
+  active_handles = NIL;
 }
