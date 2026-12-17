@@ -119,7 +119,7 @@ void drop_partition_info(Relation rel)
     List* partOidList = relationGetPartitionOidList(rel);
     if (RelationIsSubPartitioned(rel)) {
         List* subpartOidList = RelationGetSubPartitionOidList(rel);
-        allOidList = list_concat(allOidList, subpartOidList); 
+        allOidList = list_concat(allOidList, subpartOidList);
     }
     allOidList = list_concat(allOidList, partOidList);
     ListCell* lc = NULL;
@@ -231,7 +231,7 @@ Datum RebuildPartition(PG_FUNCTION_ARGS)
         }
     } else {
         int count = 1;
-        while (count < argnum) 
+        while (count < argnum)
         {
             char *partName = TextDatumGetCString(argText[count]);
             char objectType = PART_OBJ_TYPE_TABLE_PARTITION;

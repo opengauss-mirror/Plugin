@@ -1258,7 +1258,7 @@ static Node *transform_A_Indirection(cypher_parsestate *cpstate,
     else
     {
         ind_arg_expr = transform_cypher_expr_recurse(cpstate, a_ind->arg);
-    }                                 
+    }
 
     if (ind_arg_expr == NULL)
     {

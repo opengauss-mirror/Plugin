@@ -2005,7 +2005,7 @@ static Oid findRangeSubOpclass(List* opcname, Oid subtype)
     Oid opInputType;
 
     if (opcname != NIL) {
-        opcid = get_opclass_oid(BTREE_AM_OID, opcname, false); 
+        opcid = get_opclass_oid(BTREE_AM_OID, opcname, false);
 
         /*
          * Verify that the operator class accepts this datatype. Note we will
@@ -2019,7 +2019,7 @@ static Oid findRangeSubOpclass(List* opcname, Oid subtype)
                         NameListToString(opcname),
                         format_type_be(subtype))));
     } else {
-        opcid = GetDefaultOpClass(subtype, BTREE_AM_OID); 
+        opcid = GetDefaultOpClass(subtype, BTREE_AM_OID);
         if (!OidIsValid(opcid)) {
             /* We spell the error message identically to GetIndexOpClass */
             ereport(ERROR,
@@ -2157,13 +2157,13 @@ static ObjectAddress ReplaceTableOfType(Oid oldTypeOid, Oid refTypeOid)
     pg_type_desc = heap_open(TypeRelationId, RowExclusiveLock);
     typtuple = SearchSysCacheCopy1(TYPEOID, ObjectIdGetDatum(oldTypeOid));
     if (!HeapTupleIsValid(typtuple)) {
-        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), 
+        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
             errmsg("cache lookup failed for type %u", oldTypeOid)));
     }
     typform = (Form_pg_type)GETSTRUCT(typtuple);
     if (typform->typtype != TYPTYPE_TABLEOF) {
         tableam_tops_free_tuple(typtuple);
-        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), 
+        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg("type already exists but not a table of type")));
     }
     old_elemtype = typform->typelem;
@@ -2279,7 +2279,7 @@ ObjectAddress DefineTableOfType(const TableOfTypeStmt* stmt, Oid typbasetype)
                 erraction("check type name")));
     }
 #endif
-    
+
     HeapTuple type_tup = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typeOid));
     if (!HeapTupleIsValid(type_tup)) {
         ereport(ERROR,
@@ -2577,7 +2577,7 @@ static void MakeDefaultParamConstructMethod(CompositeTypeStmt* stmt, Oid typoid)
 
     if (stmt->typevar->schemaname)
         typ = lcons(makeString(stmt->typevar->schemaname), typ);
-    
+
     FunctionParameter *self = makeNode(FunctionParameter);
     self->name = pstrdup("self");
     self->argType = makeTypeNameFromNameList(typ);
@@ -2676,7 +2676,7 @@ void DefineObjectTypeMethodSpec(CompositeTypeStmt* stmt, Oid typoid, char** mapO
 
     if (stmt->typevar->schemaname)
         typ = lcons(makeString(stmt->typevar->schemaname), typ);
-    
+
     /* 1. Find methods of super type. Constructor method cannot be inheritate */
     if (NULL != stmt->supertype) {
         /* Get Oid of super type */
@@ -3145,7 +3145,7 @@ void DefineObjectTypeBody(CompositeTypeStmt* stmt)
         replaces[Anum_pg_object_type_mapmethod-1] = true;
         values[Anum_pg_object_type_mapmethod-1] = ObjectIdGetDatum(mapid);
         isnull[Anum_pg_object_type_mapmethod-1] = false;
-        
+
         replaces[Anum_pg_object_type_ordermethod-1] = true;
         values[Anum_pg_object_type_ordermethod-1] = ObjectIdGetDatum(orderid);
         isnull[Anum_pg_object_type_ordermethod-1] = false;
@@ -3261,12 +3261,12 @@ static bool is_same_function(HeapTuple proctup, TupleDesc tupdesc, CreateFunctio
     if (!isSameTypeMethodArgList(param, method->parameters, method->funcname)) {
         return false;
     }
-    
+
     /* Compare option */
     compute_attributes_sql_style((const List*)method->options, &as_clause, &language, &isWindowFunc, &volatility,
         &isStrict, &security, &isLeakProof, &proconfig, &procost, &prorows,
         &fenced, &shippable, &package, &isPipelined, &partInfo, &resultCache);
-    
+
     /* Validate language */
     langtup = SearchSysCache1(LANGOID, ObjectIdGetDatum(proc->prolang));
     if (!HeapTupleIsValid(langtup))
@@ -3350,7 +3350,7 @@ static List* MergeObjectTypeAttributes(List* schema, Oid supertypeid, int32 typm
         /* Ignore dropped columns in the parent */
         if (attribute->attisdropped)
             continue;
-        
+
         /* Now, create a new inherited column */
         def = makeNode(ColumnDef);
         def->colname = pstrdup(attributeName);
@@ -3659,7 +3659,7 @@ static Oid SubTypeInheritBaseType(CompositeTypeStmt* stmt)
     if (stmt->issubtype) {
         if (NULL == stmt->supertype)
             return InvalidOid;
-        
+
         /* 1.Check if supertype exists */
         typeNamespace = RangeVarGetAndCheckCreationNamespace(stmt->supertype, NoLock, NULL, RELKIND_COMPOSITE_TYPE);
         RangeVarAdjustRelationPersistence(stmt->supertype, typeNamespace);
@@ -5155,9 +5155,9 @@ ObjectAddress AlterTypeNamespace(List* names, const char* newschema, ObjectType 
     objsMoved = new_object_addresses();
     oldNspOid = AlterTypeNamespace_oid(typeOid, nspOid, objsMoved);
     free_object_addresses(objsMoved);
-    
+
     ObjectAddressSet(myself, TypeRelationId, typeOid);
-    
+
     return myself;
 }
 
@@ -5418,8 +5418,8 @@ static void CheckTypeMatch(Oid funcOid, bool isInputFunc, int16 typlen, bool typ
         ereport(ERROR,
             (errcode(ERRCODE_DATATYPE_MISMATCH),
                 errmsg("%s %s mismatch the type", funcMsg, format_type_be(realTypeOid)),
-                errdetail("attribute typbyval %s mismatch passedbyvalue %s", 
-                    isByValue ? "true" : "false", 
+                errdetail("attribute typbyval %s mismatch passedbyvalue %s",
+                    isByValue ? "true" : "false",
                     typbyval ? "true" : "false")));
     }
 }

@@ -45,7 +45,7 @@
 #include "catalog/pg_authid.h"
 #include "access/tableam.h"
 #include "utils/acl.h"
-#include "miscadmin.h" 
+#include "miscadmin.h"
 
 #include "plugin_protocol/auth.h"
 #include "plugin_protocol/password.h"
@@ -63,7 +63,7 @@ Datum set_native_password(PG_FUNCTION_ARGS)
     }
 
     text *role = PG_GETARG_TEXT_PP(ARG_0);
- 
+
     if (PG_ARGISNULL(ARG_1)) {
         PG_RETURN_NULL();
     }
@@ -90,7 +90,7 @@ Datum set_native_password(PG_FUNCTION_ARGS)
             ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("Permission denied.")));
         } else {
             ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("role \"%s\" does not exist", text_to_cstring(role))));
-        }   
+        }
     }
     if (!check_password(tuple, role, old_password)) {
         ereport(ERROR,  (errcode(ERRCODE_INVALID_PASSWORD), errmsg("Set authentication method verification failed, "
@@ -107,14 +107,14 @@ Datum set_native_password(PG_FUNCTION_ARGS)
     errorno = memset_s(new_record_repl, sizeof(new_record_repl), false, sizeof(new_record_repl));
     securec_check(errorno, "\0", "\0");
 
-    new_record[Anum_pg_authid_rolpasswordext - 1] = double_sha1_password; 
+    new_record[Anum_pg_authid_rolpasswordext - 1] = double_sha1_password;
     new_record_nulls[Anum_pg_authid_rolpasswordext - 1] = false;
     new_record_repl[Anum_pg_authid_rolpasswordext - 1] = true;
 
     TupleDesc pg_authid_dsc = RelationGetDescr(pg_authid_rel);
     HeapTuple new_tuple = (HeapTuple)tableam_tops_modify_tuple(tuple, pg_authid_dsc, new_record, new_record_nulls, new_record_repl);
     simple_heap_update(pg_authid_rel, &tuple->t_self, new_tuple);
-    
+
     /* Update indexes */
     CatalogUpdateIndexes(pg_authid_rel, new_tuple);
 
@@ -163,12 +163,12 @@ Datum set_caching_sha2_password(PG_FUNCTION_ARGS)
     }
 
     text *role = PG_GETARG_TEXT_PP(ARG_0);
- 
+
     if (PG_ARGISNULL(ARG_1)) {
         PG_RETURN_NULL();
     }
     text *new_password = PG_GETARG_TEXT_PP(ARG_1);
-    
+
     if (PG_ARGISNULL(ARG_2)) {
         PG_RETURN_NULL();
     }
@@ -191,7 +191,7 @@ Datum set_caching_sha2_password(PG_FUNCTION_ARGS)
             ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("Permission denied.")));
         } else {
             ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("role \"%s\" does not exist", text_to_cstring(role))));
-        }   
+        }
     }
 
     if (!check_password(tuple, role, old_password)) {
@@ -217,7 +217,7 @@ Datum set_caching_sha2_password(PG_FUNCTION_ARGS)
     TupleDesc pg_authid_dsc = RelationGetDescr(pg_authid_rel);
     HeapTuple new_tuple = (HeapTuple)tableam_tops_modify_tuple(tuple, pg_authid_dsc, new_record, new_record_nulls, new_record_repl);
     simple_heap_update(pg_authid_rel, &tuple->t_self, new_tuple);
-    
+
     /* Update indexes */
     CatalogUpdateIndexes(pg_authid_rel, new_tuple);
 
@@ -262,7 +262,7 @@ bool check_password(HeapTuple tuple, text* role, text* input_password)
             securec_check(rc, "\0", "\0");
             num_parts++;
             token = strtok(NULL, "$");
-        }  
+        }
         rc = strncpy_s(salt, SHA1_HASH_SIZE + 1, parts[PARAMNUM_2], DOLPHIN_CRYPT_SALT_LENGTH);
         securec_check(rc, "\0", "\0");
         pfree(str_text);
@@ -277,7 +277,7 @@ bool check_password(HeapTuple tuple, text* role, text* input_password)
                                                          CStringGetByteaDatum(sha1_password_byte, SHA_DIGEST_LENGTH));
         new_password = TextDatumGetCString(double_sha1_password);
     }
-    
+
     if (!strcmp(stored_password, new_password)) {
         if (stored_password[0] == '$') {
             AutoMutexLock UserCachedLinesHashLock(&gUserCachedLinesHashLock);

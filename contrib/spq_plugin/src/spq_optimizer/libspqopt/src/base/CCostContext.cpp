@@ -788,7 +788,7 @@ IOstream &CCostContext::OsCostPrint(IOstream &os, const CPrintPrefix *ppfx, BOOL
     if (Pgexpr()->Pop()->FPhysical()) {
         os << "   cost:" << m_cost;
     }
-    os << "   origin: [Grp:" << Pgexpr()->Pgroup()->Id() 
+    os << "   origin: [Grp:" << Pgexpr()->Pgroup()->Id()
         << ", GrpExpr:" << Pgexpr()->Id() << ",  OptReq:" << m_ulOptReq << "]" << std::endl;
     if (m_pdrspqoc == nullptr || m_pdrspqoc->Size() == 0) {
         return os;

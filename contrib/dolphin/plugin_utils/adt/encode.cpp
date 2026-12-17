@@ -162,7 +162,7 @@ Datum unhex(PG_FUNCTION_ARGS)
 {
     text* decodeData = PG_GETARG_TEXT_P(0);
     bytea* decodeResult = decode_internal(decodeData, "hex", false);
-    
+
     PG_RETURN_TEXT_P(decodeResult);
 }
 #endif
@@ -1001,7 +1001,7 @@ Datum hex_decode_bool(PG_FUNCTION_ARGS)
     boolString[boolLength] = '\0';
     boolString[0] = '0';
     boolString[1] = firstArg ? '1' : '0';
-    
+
     bytea* result = hex_decode_internal(boolString, strlen(boolString));
     pfree(boolString);
     PG_RETURN_TEXT_P(result);

@@ -62,7 +62,7 @@ static int checksum_table_impl(Relation rel, uint32 &crc32)
     }
 
     tableam_scan_end(scan);
-   
+
     return 0;
 }
 
@@ -161,7 +161,7 @@ List* checksums_tables(List *tableList, bool isExtendMode, bool doFastChksum)
             vl = lappend(vl, sub_vl);
             continue;
         }
-        
+
         /* not filtering out not-existing tables in gram.y */
         rel = HeapOpenrvExtended(rv, AccessShareLock, true, true, NULL);
 
@@ -199,11 +199,11 @@ List* checksums_tables(List *tableList, bool isExtendMode, bool doFastChksum)
         /* for relation with toast value ==> do the result string checksum calculation */
 	typCast = plpsMakeTypeCast(plpsMakeSubLink(makeChecksumTextAgg(rv)), TYPE_NAME_TEXT, PLPS_LOC_UNKNOWN);
         sub_vl = list_make2(plpsMakeStringConst(compTablename), typCast);
-        vl = lappend(vl, sub_vl);        
+        vl = lappend(vl, sub_vl);
     }
 
     return vl;
-} 
+}
 
 SelectStmt* makeChecksumTableSubQuery(List *tablelist, bool isExtendMode, bool doFastChksum)
 {
@@ -211,7 +211,7 @@ SelectStmt* makeChecksumTableSubQuery(List *tablelist, bool isExtendMode, bool d
     SelectStmt *stmt = plpsMakeSelectStmt(NIL, NIL, NULL, NIL);
 
     stmt->valuesLists = vl;
-    
+
     return stmt;
 }
 

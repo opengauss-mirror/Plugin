@@ -184,7 +184,7 @@ Datum bit_in_internal(char* input_string, int32 atttypmod, bool can_ignore)
     bool bit_not_hex = false; /* false = hex string  true = bit string */
     int bc;
     bits8 x = 0;
-    
+
     /* Check that the first character is a b or an x */
     if (input_string[0] == 'b' || input_string[0] == 'B') {
         bit_not_hex = true;
@@ -1445,7 +1445,7 @@ Datum bitxor(PG_FUNCTION_ARGS)
         } else {
             arg1 = DatumGetVarBitP(DirectFunctionCall2Coll(bit, InvalidOid, VarBitPGetDatum(arg1), Int32GetDatum(bitlen2)));
         }
-#else   
+#else
         ereport(
             ERROR, (errcode(ERRCODE_STRING_DATA_LENGTH_MISMATCH), errmsg("cannot XOR bit strings of different sizes")));
 #endif
@@ -1944,7 +1944,7 @@ Datum bitfrombigint(int128 a, int32 typmod, bool canIgnore = false)
 
     if (typmod <= 0 || typmod > VARBITMAXLEN)
         typmod = 1; /* default bit length */
-    
+
     if (typmod < M_BIT_LEN && ENABLE_B_CMPT_MODE) {
         return DirectFunctionCall2Coll(bit, InvalidOid, bitfrombigint(a, M_BIT_LEN, canIgnore),
                                        Int32GetDatum(typmod), canIgnore);
@@ -2670,7 +2670,7 @@ Datum bit_bin_in(PG_FUNCTION_ARGS)
 #endif
     int32 atttypmod = PG_GETARG_INT32(2);
     bool can_ignore = fcinfo->can_ignore;
-    
+
     PG_RETURN_VARBIT_P(bit_in_internal(input_string, atttypmod, can_ignore));
 }
 
@@ -2991,7 +2991,7 @@ Datum dolphin_bitposition(PG_FUNCTION_ARGS)
     pfree_ext(str);
     pfree_ext(subStr);
 
-    if (result < 0) 
+    if (result < 0)
         PG_RETURN_INT32(0);
     else
         PG_RETURN_INT32(result);

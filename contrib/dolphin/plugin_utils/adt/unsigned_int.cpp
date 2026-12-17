@@ -1349,7 +1349,7 @@ Datum i1toui2(PG_FUNCTION_ARGS)
             ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("smallint unsigned out of range")));
         }
     }
-    
+
     PG_RETURN_UINT16((uint16)arg1);
 }
 
@@ -1509,7 +1509,7 @@ Datum f4toui4(PG_FUNCTION_ARGS)
 
     if (isnan(num))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("int unsigned out of range")));
-    
+
     /* keyword IGNORE has priority than sql mode */
     if (num < (float4)0 || num >= ((float4)((uint64)UINT_MAX + 1))) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
@@ -1537,7 +1537,7 @@ Datum f8toui4(PG_FUNCTION_ARGS)
 
     if (isnan(num))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("int unsigned out of range")));
-    
+
     /* keyword IGNORE has priority than sql mode */
     if (num < (float8)0 || num > ((float8)UINT_MAX)) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
@@ -2247,7 +2247,7 @@ bool scanuint8(const char *str, bool errorOK, uint64 *result, bool can_ignore)
         }
         ereport((can_ignore || !SQL_MODE_STRICT()) ? WARNING : ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                errmsg("invalid input syntax for type %s: \"%s\"", "bigint unsigned", str)));           
+                errmsg("invalid input syntax for type %s: \"%s\"", "bigint unsigned", str)));
         *result = tmp;
         return true;
     }
@@ -2512,7 +2512,7 @@ Datum ui8toui1(PG_FUNCTION_ARGS)
             ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("tinyint unsigned out of range")));
         }
     }
-    
+
     PG_RETURN_UINT8((uint8)arg1);
 }
 
@@ -3433,7 +3433,7 @@ Datum f8_cast_ui1(PG_FUNCTION_ARGS)
     float8 arg1 = PG_GETARG_FLOAT8(0);
     if (isnan(arg1))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("tinyint unsignedout of range")));
-    
+
     if (arg1 < SCHAR_MIN || arg1 > UCHAR_MAX) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
             ereport(WARNING, (errmsg("tinyint unsigned out of range")));
@@ -3450,7 +3450,7 @@ Datum f4_cast_ui2(PG_FUNCTION_ARGS)
 {
     float4 num = PG_GETARG_FLOAT4(0);
     num = round(num);
-    
+
     if (isnan(num))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("smallint unsigned out of range")));
 
@@ -3516,7 +3516,7 @@ Datum f8_cast_ui4(PG_FUNCTION_ARGS)
 
     if (isnan(num))
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("int unsigned out of range")));
- 
+
     /* keyword IGNORE has priority than sql mode */
     if (num < (float8)INT_MIN || num >= (float8)((uint64)UINT_MAX + 1)) {
         if (fcinfo->can_ignore || !SQL_MODE_STRICT()) {
@@ -3777,7 +3777,7 @@ Datum uint1_uint4_ge(PG_FUNCTION_ARGS)
 
     PG_RETURN_BOOL(arg1 >= arg2);
 }
- 
+
 Datum uint1_uint8_eq(PG_FUNCTION_ARGS)
 {
     uint8 arg1 = PG_GETARG_UINT8(0);
@@ -3857,7 +3857,7 @@ Datum uint2_uint4_ge(PG_FUNCTION_ARGS)
 
     PG_RETURN_BOOL(arg1 >= arg2);
 }
- 
+
 Datum uint2_uint8_eq(PG_FUNCTION_ARGS)
 {
     uint16 arg1 = PG_GETARG_UINT16(0);
@@ -4025,7 +4025,7 @@ Datum uint1_int4_ge(PG_FUNCTION_ARGS)
 
     PG_RETURN_BOOL(arg1 >= arg2);
 }
- 
+
 Datum uint1_int8_eq(PG_FUNCTION_ARGS)
 {
     uint8 arg1 = PG_GETARG_UINT8(0);
@@ -4105,7 +4105,7 @@ Datum uint2_int4_ge(PG_FUNCTION_ARGS)
 
     PG_RETURN_BOOL(arg1 >= arg2);
 }
- 
+
 Datum uint2_int8_eq(PG_FUNCTION_ARGS)
 {
     uint16 arg1 = PG_GETARG_UINT16(0);

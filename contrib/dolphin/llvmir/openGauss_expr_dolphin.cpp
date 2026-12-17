@@ -114,7 +114,7 @@ ScalarVector* llvmJittedFunc(FuncExprState *fcache, HashJoinTbl *HJT, struct Num
         presult[i] = (long long)r < 10;
         SET_NOTNULL(pflags[i]);
     }
-    
+
     result->m_rows = nvalues;
     result->m_desc.typeId = INT8OID;
 
@@ -173,7 +173,7 @@ varchar_type LLVMIRrtrim1(Datum arg1)
     for (i = len1 - 1; i >= 0; i--) {
         if (data1[i] != ' ') {
             break;
-        }      
+        }
     }
 
     result.len = i + 1;
@@ -206,14 +206,14 @@ varchar_type LLVMIRbtrim1(Datum arg1)
     for (i = len1 - 1; i >= 0; i--) {
         if (data1[i] != ' ') {
             break;
-        }            
+        }
     }
     len1 = i + 1;
 
     for (i = 0; i < len1; i++) {
         if (data1[i] != ' ') {
             break;
-        }     
+        }
     }
 
     result.len = len1 - i;
@@ -227,7 +227,7 @@ varchar_type LLVMIRbtrim1(Datum arg1)
  * @in arg2: right argument of the bpchareq function.
  * @in collid: Collation of BPCHAREQOID
  * @return: the result of bpchareq with arguments arg1 and arg2.
- * @Notes: The second argument varchar_type is a constant and its length 
+ * @Notes: The second argument varchar_type is a constant and its length
  * is the true length.
  */
 extern "C"
@@ -246,14 +246,14 @@ Datum LLVMIRbpchareq(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char
     for (i = len1 - 1; i >= 0; i--) {
         if (data1[i] != ' ') {
             break;
-        }     
+        }
     }
     len1 = i + 1;
 
     for (i = len2 - 1; i >= 0; i--) {
         if (data2[i] != ' ') {
             break;
-        }     
+        }
     }
     len2 = i + 1;
 
@@ -276,7 +276,7 @@ Datum LLVMIRbpchareq(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char
  * @in arg2: right argument of the bpcharne function.
  * @in collid: Collation of BPCHARNEOID
  * @return: the result of bpchareq with arguments arg1 and arg2.
- * @Notes: The second argument varchar_type is a constant and its length 
+ * @Notes: The second argument varchar_type is a constant and its length
  * is the true length.
  */
 extern "C"
@@ -295,14 +295,14 @@ Datum LLVMIRbpcharne(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char
     for (i = len1 - 1; i >= 0; i--) {
         if (data1[i] != ' ') {
             break;
-        }     
+        }
     }
     len1 = i + 1;
 
     for (i = len2 - 1; i >= 0; i--) {
         if (data2[i] != ' ') {
             break;
-        }      
+        }
     }
     len2 = i + 1;
 
@@ -434,7 +434,7 @@ varchar_type LLVMIRsubstring_ASCII(uint32_t str_len, char* str_data, int s, int 
 
     if (str_len == 0) {
         return {str_len, str_data};
-    }   
+    }
     strlen = str_len;
     p = str_data;
     p_end = p + strlen;
@@ -461,7 +461,7 @@ varchar_type LLVMIRsubstring_ASCII(uint32_t str_len, char* str_data, int s, int 
             p2 += (s - i);
         } else {
             p2 += len;
-        }    
+        }
     }
 
     /*
@@ -471,7 +471,7 @@ varchar_type LLVMIRsubstring_ASCII(uint32_t str_len, char* str_data, int s, int 
         str_len = 0;
         return {str_len, str_data};
     }
-    
+
     p1 = p2;
     for (i = s; i < e && p2 < p_end; i += len) {
         if ((*p2 & 0x80) == 0) {
@@ -485,12 +485,12 @@ varchar_type LLVMIRsubstring_ASCII(uint32_t str_len, char* str_data, int s, int 
         } else {
             len = 1;
         }
-            
+
         if (i + len >= e) {
             p2 += (e - i);
         } else {
             p2 += len;
-        }   
+        }
     }
     str_len = p2 - p1;
     str_data = p1;
@@ -519,7 +519,7 @@ varchar_type LLVMIRsubstring_UTF8(uint32_t str_len, char* str_data, int s, int l
     if (str_len == 0) {
         return {str_len, str_data};
     }
-        
+
     strlen = str_len;
     p = str_data;
     p_end = p + strlen;
@@ -537,7 +537,7 @@ varchar_type LLVMIRsubstring_UTF8(uint32_t str_len, char* str_data, int s, int l
             len = 4;
         } else {
             len = 1;
-        }            
+        }
         p2 += len;
     }
 
@@ -546,7 +546,7 @@ varchar_type LLVMIRsubstring_UTF8(uint32_t str_len, char* str_data, int s, int l
         str_len = 0;
         return {str_len, str_data};
     }
-    
+
     p1 = p2;
     for (i = s; i < e && p2 < p_end; i++) {
         if ((*p2 & 0x80) == 0) {
@@ -567,7 +567,7 @@ varchar_type LLVMIRsubstring_UTF8(uint32_t str_len, char* str_data, int s, int l
     if (p2 > p_end) {
         str_len--;
     }
-    
+
     str_data = p1;
     return {str_len, str_data};
 }
@@ -615,14 +615,14 @@ Datum LLVMIRtextgt(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char* 
                 return (Datum)0;
             } else if (data1[i] > data2[i]) {
                 return (Datum)1;
-            }        
+            }
         } else {
-            int res = varstr_cmp(data1, len1, data2, len2, collid); 
+            int res = varstr_cmp(data1, len1, data2, len2, collid);
             if (res <= 0) {
                 return (Datum)0;
             } else {
                 return (Datum)1;
-            }     
+            }
         }
     }
 
@@ -630,7 +630,7 @@ Datum LLVMIRtextgt(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char* 
         return (Datum)0;
     } else {
         return (Datum)1;
-    }     
+    }
 }
 
 /**
@@ -679,12 +679,12 @@ Datum LLVMIRtextlt(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char* 
             }
         } else {
             /* use the original strcmp function */
-            int res = varstr_cmp(data1, len1, data2, len2, collid); 
+            int res = varstr_cmp(data1, len1, data2, len2, collid);
             if (res >= 0) {
                 return (Datum)0;
             } else {
                 return (Datum)1;
-            }     
+            }
         }
     }
 
@@ -692,7 +692,7 @@ Datum LLVMIRtextlt(uint32_t arg1_len, char* arg1_data, uint32_t arg2_len, char* 
         return (Datum)0;
     } else {
         return (Datum)1;
-    }   
+    }
 }
 
 /*
@@ -708,7 +708,7 @@ Datum int4_bool2(PG_FUNCTION_ARGS)
         PG_RETURN_BOOL(false);
     } else {
         PG_RETURN_BOOL(true);
-    }   
+    }
 }
 
 /*
@@ -718,7 +718,7 @@ Datum int4_bool2(PG_FUNCTION_ARGS)
  */
 extern "C"
 Datum LLVMIRtextlike(uint32_t str_len, char* str_data, uint32_t ptn_len, char* ptn_data)
-{ 
+{
     /*
      * str for source string , ptn for pattern string
      * only implement the case 'pattern%' , '%pattern', 'pattern' in which 'pattern' is not empty string
@@ -734,31 +734,31 @@ Datum LLVMIRtextlike(uint32_t str_len, char* str_data, uint32_t ptn_len, char* p
         plen--;
         if (slen < plen) {
             PG_RETURN_BOOL(false);
-        }    
+        }
     } else if (ptr2[0] == '%') {
     /* pattern string is like '%pattern' */
         plen--;
         if (slen < plen) {
             PG_RETURN_BOOL(false);
-        }   
+        }
         ptr2++;
         str1 += slen - plen;
     } else {
     /* pattern string is like 'pattern' */
         if (slen != plen) {
             PG_RETURN_BOOL(false);
-        }    
+        }
     }
-    
+
     while (plen) {
         if (*str1 != *ptr2) {
             PG_RETURN_BOOL(false);
-        }  
+        }
         str1++;
         ptr2++;
         plen--;
     }
-    
+
     PG_RETURN_BOOL(true);
 }
 
@@ -777,16 +777,16 @@ Datum LLVMIRtextnotlike(char *t, int tlen, char *p, int plen)
             char firstpat;
             p++;
             plen--;
-        
+
             while (plen > 0) {
                 if (*p == '%') {
                     p++;
                     plen--;
                 } else {
                     break;
-                } 
+                }
             }
-        
+
             if (plen <= 0) {
                 return 1;
             }
@@ -807,14 +807,14 @@ Datum LLVMIRtextnotlike(char *t, int tlen, char *p, int plen)
         } else if (*p != *t) {
             return 0;
         }
-        
+
         /* correspoding to next(t, tlen), nextbyte(p, plen) */
         t++;
         tlen--;
-        p++; 
+        p++;
         plen--;
     }
-    
+
     if (tlen > 0) {
         return 0;
     }
@@ -832,7 +832,7 @@ Datum LLVMIRtextnotlike(char *t, int tlen, char *p, int plen)
 
 
 /*
- * @Description: Convert the BI Numeric to {i16, i64} format with the first element be the scale 
+ * @Description: Convert the BI Numeric to {i16, i64} format with the first element be the scale
  * and the second element be the integer
  * @in num: The input numeric data with BI Numeric format
  * @return: The {i16, i64} representation of numeric data.
@@ -866,7 +866,7 @@ bool GetStatusofHashAggRunner(HashAggRunner *tbl)
 
 /*
  * @Description: Get number of keys from SortAggRunner
- * @in tbl: The data with SortAggRunner structure  
+ * @in tbl: The data with SortAggRunner structure
  * @return: The number of keys of SortAggRunner
  */
 extern "C"
@@ -876,14 +876,14 @@ int GetmkeyofSortAggRunner(SortAggRunner *tbl)
 }
 
 /*
- * @Description: Get the pos from bictl. 
+ * @Description: Get the pos from bictl.
  * @in ctl: The bictl data
  * @return: The stored value of the special operation.
  * @Notes: We call this function to load the bictl data structure.
  */
 extern "C"
 Datum BigI64pos(bictl *ctl)
-{    
+{
     return ctl->store_pos;
 }
 
@@ -930,7 +930,7 @@ Datum Simplebi64add64CodeGen(BiAdjustScale overflow, Numeric larg, Numeric rarg)
     } else {
         res_scale = rval_scale;
     }
-        
+
     switch (overflow) {
         /* leftval_scaled and right_scaled both don't overflow, add directly */
         case BI_AJUST_TRUE:
@@ -947,7 +947,7 @@ Datum Simplebi64add64CodeGen(BiAdjustScale overflow, Numeric larg, Numeric rarg)
             big_result = (int128)left_val * getScaleMultiplier(res_scale - lval_scale) + (int128)right_val;
             break;
     }
-    
+
     /* return big_result in Datum format */
     res = (int64)big_result;
     return res;
@@ -959,7 +959,7 @@ Datum Simplebi64add64CodeGen(BiAdjustScale overflow, Numeric larg, Numeric rarg)
  * @in batch_idx: The row index of this batch.
  * @in cell: Hash cell data information.
  * @in numkeys: Number of keys.
- * @return: return true if all the keys are matched. 
+ * @return: return true if all the keys are matched.
  */
 extern "C"
 bool match_key(VectorBatch* batch, int batch_idx, hashCell* cell, int numkeys)
@@ -980,7 +980,7 @@ bool match_key(VectorBatch* batch, int batch_idx, hashCell* cell, int numkeys)
                     continue;
                 } else {
                     return false;
-                }     
+                }
             } else {
                 args[0] = ScalarVector::Decode(p_vector->m_vals[batch_idx]);
                 args[1] = ScalarVector::Decode(hashval->val);
@@ -993,14 +993,14 @@ bool match_key(VectorBatch* batch, int batch_idx, hashCell* cell, int numkeys)
             continue;
         } else if (IS_NULL(p_vector->m_flag[batch_idx]) || IS_NULL(hashval->flag)) {
             return false;
-        }   
+        }
     }
 
     return true;
 }
 
 /*
- * @Description: Get filter.class.BloomFilterImpl data structure by calling 
+ * @Description: Get filter.class.BloomFilterImpl data structure by calling
  * one of its parameter.
  * @in bloom_filter_impl: BloomFilterImpl structure
  * @return: return one of its member numBits.

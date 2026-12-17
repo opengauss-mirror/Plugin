@@ -308,7 +308,7 @@ static void handle_cypher_vle_clause(PlannerInfo *root, RelOptInfo *rel,
     // remove last target
     list_delete_last(rte->subquery->targetList);
     list_delete_last( rel-> subplan->targetlist);
-  
+
     // pass the const that holds the data structure to the path.
     custom_private = fe->args;
 

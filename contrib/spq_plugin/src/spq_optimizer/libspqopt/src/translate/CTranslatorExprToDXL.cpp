@@ -456,7 +456,7 @@ CTranslatorExprToDXL::CreateDXLNode(CExpression *pexpr,
     {
          CDXLNode *dxlnode = PdxlnTblShareScan(pexpr, NULL /*pcrsOutput*/, colref_array, pdrspqdsBaseTables, NULL /* pexprScalarCond */, NULL /* cost info */);
          CTranslatorExprToDXLUtils::SetStats(m_mp, m_pmda, dxlnode, pexpr->Pstats(), fRoot);
-         
+
          return dxlnode;
     }
 	if (COperator::EopPhysicalMultiExternalScan == ulOpId)
@@ -1784,7 +1784,7 @@ CTranslatorExprToDXL::PdxlnFromFilter(CExpression *pexprFilter,
 		/* SPQ: for ShareScan */
         case COperator::EopPhysicalTableShareScan:
         {
-            dxl_properties->AddRef();    
+            dxl_properties->AddRef();
             // translate the table scan with the filter condition
             return PdxlnTblShareScan(pexprRelational,pcrsOutput,
                     NULL /* colref_array */,pdrspqdsBaseTables, pexprScalar, dxl_properties /* cost info */);
@@ -8450,7 +8450,7 @@ CTranslatorExprToDXL::PdxlnTblShareScanFromNLJoinOuter(
     CExpression *pexprRelational,
     CDXLNode *pdxlnCond,
     CColRefArray *colref_array,
-    CDistributionSpecArray *pdrspqdsBaseTables, 
+    CDistributionSpecArray *pdrspqdsBaseTables,
     ULONG *, // pulNonGatherMotions,
     CDXLPhysicalProperties *dxl_properties)
 {
@@ -8459,7 +8459,7 @@ CTranslatorExprToDXL::PdxlnTblShareScanFromNLJoinOuter(
                                 pexprRelational,
                                 NULL, //pcrsOutput
                                 colref_array,
-                                pdrspqdsBaseTables, 
+                                pdrspqdsBaseTables,
                                 NULL, //pexprScalar
                                 dxl_properties);
 
@@ -8482,7 +8482,7 @@ CTranslatorExprToDXL::PdxlnTblShareScan
     CExpression *pexprTblScan,
     CColRefSet *pcrsOutput,
     CColRefArray *colref_array,
-    CDistributionSpecArray *pdrspqdsBaseTables, 
+    CDistributionSpecArray *pdrspqdsBaseTables,
     CExpression *pexprScalar,
     CDXLPhysicalProperties *dxl_properties
     )
@@ -8491,7 +8491,7 @@ CTranslatorExprToDXL::PdxlnTblShareScan
 
     CPhysicalTableShareScan *popTblScan = CPhysicalTableShareScan::PopConvert(pexprTblScan->Pop());
     CColRefArray *pdrspqcrOutput = popTblScan->PdrspqcrOutput();
-    
+
     // translate table descriptor
     CDXLTableDescr *table_descr = MakeDXLTableDescr(popTblScan->Ptabdesc(), pdrspqcrOutput, pexprTblScan->Prpp());
 
@@ -8506,10 +8506,10 @@ CTranslatorExprToDXL::PdxlnTblShareScan
     SPQOS_ASSERT(COperator::EopPhysicalTableShareScan == pexprTblScan->Pop()->Eopid());
 
     pdxlopTS = SPQOS_NEW(m_mp) CDXLPhysicalTableShareScan(m_mp, table_descr);
-    
+
     CDXLNode *pdxlnTblScan = SPQOS_NEW(m_mp) CDXLNode(m_mp, pdxlopTS);
     pdxlnTblScan->SetProperties(dxl_properties);
-    
+
     // construct projection list
     SPQOS_ASSERT(NULL != pexprTblScan->Prpp());
 
@@ -8527,15 +8527,15 @@ CTranslatorExprToDXL::PdxlnTblShareScan
     }
 
     CDXLNode *filter_dxlnode = PdxlnFilter(pdxlnCond);
-    
+
     // add children in the right order
     pdxlnTblScan->AddChild(pdxlnPrL);         // project list
     pdxlnTblScan->AddChild(filter_dxlnode);    // filter
-    
+
 #ifdef SPQOS_DEBUG
     pdxlnTblScan->GetOperator()->AssertValid(pdxlnTblScan, false /* validate_children */);
 #endif
-    
+
     CDistributionSpec *pds = pexprTblScan->GetDrvdPropPlan()->Pds();
     pds->AddRef();
     pdrspqdsBaseTables->Append(pds);

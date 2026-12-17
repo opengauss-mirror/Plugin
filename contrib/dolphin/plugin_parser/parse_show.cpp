@@ -99,23 +99,23 @@ SelectStmt* makeShowProcesslistQuery(bool isFull)
  * Build a parsed tree for 'SHOW {DATABASES | SCHEMAS} [LIKE 'pattern' | WHERE expr]'.
  * This is actually a parse of the following statement:
  *
- * SELECT 
+ * SELECT
  *    n.database AS "Database"
- * FROM 
+ * FROM
  *    (
- *    SELECT 
+ *    SELECT
  *       nspname AS "database",
  *       (ACLEXPLODE(COALESCE(nspacl, ACLDEFAULT('n', nspowner)))).grantee AS grantee,
  *       (ACLEXPLODE(COALESCE(nspacl, ACLDEFAULT('n', nspowner)))).privilege_type AS priv
- *    FROM 
+ *    FROM
  *       PG_NAMESPACE
  *    ) n,
  * PG_ROLES r
- * WHERE 
- *    (n.grantee = r.oid OR n.grantee = 0) AND 
+ * WHERE
+ *    (n.grantee = r.oid OR n.grantee = 0) AND
  *    n.priv = 'USAGE' AND
  *    r.rolname = user
- * GROUP BY 
+ * GROUP BY
  *    n.database
  * ORDER BY
  *    n.database = 'information_schema' DESC,
@@ -148,9 +148,9 @@ SelectStmt* makeShowDatabasesQuery(Node* likeNode, Node* whereExpr)
         Node* cond2 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("n", "grantee"), plpsMakeIntConst(0), -1);
         Node* cond3 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("n", "priv"), plpsMakeStringConst("USAGE"), -1);
         Node* cond4 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("r", "rolname"), plpsMakeFunc("current_user", NULL), -1);
-        wc = (Node*)makeA_Expr(AEXPR_AND, NIL, 
-        (Node*)makeA_Expr(AEXPR_AND, NIL, 
-        (Node*)makeA_Expr(AEXPR_OR, NIL, cond1, cond2, -1),  
+        wc = (Node*)makeA_Expr(AEXPR_AND, NIL,
+        (Node*)makeA_Expr(AEXPR_AND, NIL,
+        (Node*)makeA_Expr(AEXPR_OR, NIL, cond1, cond2, -1),
         cond3, -1), cond4, -1);
     }
 
@@ -171,9 +171,9 @@ SelectStmt* makeShowDatabasesQuery(Node* likeNode, Node* whereExpr)
 
     List* gl = list_make1(plpsMakeColumnRef("n", "database"));
     Node* sn1 = plpsMakeSortByNode(
-        (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-        plpsMakeColumnRef("n", "database"), 
-        plpsMakeStringConst("information_schema"), -1), 
+        (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+        plpsMakeColumnRef("n", "database"),
+        plpsMakeStringConst("information_schema"), -1),
         SORTBY_DESC);
     Node* sn2 = plpsMakeSortByNode(plpsMakeIntConst(1));
     List* sl2 = (List*)list_make2(sn1, sn2);
@@ -880,7 +880,7 @@ Node* plpsMakeTargetNode(Node* val, char* name)
 {
     ResTarget* rt = makeNode(ResTarget);
     rt->name = name;
-    rt->indirection = NIL; 
+    rt->indirection = NIL;
     rt->val = val;
     rt->location = -1;
     return (Node*)rt;
@@ -899,7 +899,7 @@ Node* plpsMakeSimpleJoinNode(JoinType jointype, Node* larg, Node* rarg, Node* qu
 static Node* makeEngineColumn()
 {
     CaseWhen* w1 = makeNode(CaseWhen);
-    w1->expr = (Expr*)makeSimpleA_Expr(AEXPR_OP, "=", 
+    w1->expr = (Expr*)makeSimpleA_Expr(AEXPR_OP, "=",
                         plpsMakeColumnRef(PG_CLASS_NAME, "relkind"), plpsMakeStringConst("v"), -1);
     w1->result = (Expr*)makeNullAConst(-1);
 
@@ -926,12 +926,12 @@ static Node* makeEngineColumn()
 static Node* makeRowFormatColumn()
 {
     CaseWhen* w1 = makeNode(CaseWhen);
-    w1->expr = (Expr*)makeSimpleA_Expr(AEXPR_OP, "=", 
+    w1->expr = (Expr*)makeSimpleA_Expr(AEXPR_OP, "=",
                         plpsMakeColumnRef(PG_CLASS_NAME, "relkind"), plpsMakeStringConst("v"), -1);
     w1->result = (Expr*)makeNullAConst(-1);
 
     Node* cloumn = plpsMakeFunc("instr",
-                    list_make2(plpsMakeTypeCast(plpsMakeColumnRef(PG_CLASS_NAME, "reloptions"), "text", -1), 
+                    list_make2(plpsMakeTypeCast(plpsMakeColumnRef(PG_CLASS_NAME, "reloptions"), "text", -1),
                             plpsMakeStringConst("column")));
 
     CaseWhen* w2 = makeNode(CaseWhen);
@@ -974,9 +974,9 @@ static List* makeShowTableStatusColumns()
     tl = lappend(tl, plpsMakeTargetNode(plpsMakeFunc("pg_indexes_size", (List*)list_make1(plpsMakeColumnRef(PG_CLASS_NAME, "oid"))), "index_length"));
     tl = lappend(tl, plpsMakeTargetNode(plpsMakeIntConst(0), "data_free"));
     tl = lappend(tl, makeAutoIncrementColumn());
-    tl = lappend(tl, plpsMakeTargetNode(plpsMakeFunc("date_trunc", (List*)list_make2(plpsMakeStringConst("second"), 
+    tl = lappend(tl, plpsMakeTargetNode(plpsMakeFunc("date_trunc", (List*)list_make2(plpsMakeStringConst("second"),
                                         plpsMakeTypeCast(plpsMakeColumnRef(PG_OBJECT, "ctime"), "timestamp", -1))), "create_time"));
-    tl = lappend(tl, plpsMakeTargetNode(plpsMakeFunc("date_trunc", (List*)list_make2(plpsMakeStringConst("second"), 
+    tl = lappend(tl, plpsMakeTargetNode(plpsMakeFunc("date_trunc", (List*)list_make2(plpsMakeStringConst("second"),
                                         plpsMakeTypeCast(plpsMakeColumnRef(PG_OBJECT, "mtime"), "timestamp", -1))), "update_time"));
     tl = lappend(tl, plpsMakeTargetNode(makeNullAConst(-1), "check_time"));
     tl = lappend(tl, plpsMakeTargetNode(plpsMakeFunc("current_setting", (List*)list_make1(plpsMakeStringConst("lc_collate"))), "collation"));
@@ -990,45 +990,45 @@ static Node* makeShowTableStatusJoinTable()
 {
     Node* pgClass = (Node*)makeRangeVar(NULL, PG_CLASS_NAME, -1);
     Node* pgNamspace = (Node*)makeRangeVar(NULL, PG_NAMESPACE_NAME, -1);
-    Node* quals1 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_CLASS_NAME, "relnamespace"), 
+    Node* quals1 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_CLASS_NAME, "relnamespace"),
                             plpsMakeColumnRef(PG_NAMESPACE_NAME, "oid"), -1);
     Node* joinNamespace = plpsMakeSimpleJoinNode(JOIN_LEFT,  pgClass, pgNamspace, quals1);
 
     Node* pgObject = (Node*)makeRangeVar(NULL, PG_OBJECT, -1);
-    Node* quals2 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"), 
+    Node* quals2 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"),
                             plpsMakeColumnRef(PG_OBJECT, "object_oid"), -1);
     Node* joinObject = plpsMakeSimpleJoinNode(JOIN_LEFT,  joinNamespace, pgObject, quals2);
 
     Node* pgDescription = (Node*)makeRangeVar(NULL, PG_DESCRIPTION, -1);
-    Node* quals3 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"), 
+    Node* quals3 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"),
                             plpsMakeColumnRef(PG_DESCRIPTION, "objoid"), -1);
-    Node* qualsObjsubid = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_DESCRIPTION, "objsubid"), 
+    Node* qualsObjsubid = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_DESCRIPTION, "objsubid"),
                             plpsMakeIntConst(0), -1);
     Node* joinDescription = plpsMakeSimpleJoinNode(JOIN_LEFT,  joinObject, pgDescription,
                                 (Node*)makeA_Expr(AEXPR_AND, NIL, quals3, qualsObjsubid, -1));
 
     Node* pgConstraint = (Node*)makeRangeVar(NULL, PG_CONSTRAINT, -1);
-    Node* quals4 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"), 
+    Node* quals4 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"),
                             plpsMakeColumnRef(PG_CONSTRAINT, "conrelid"), -1);
-    Node* quals5 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_CONSTRAINT, "contype"), 
+    Node* quals5 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_CONSTRAINT, "contype"),
                             plpsMakeStringConst("p"), -1);
     Node* quals6 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
                             plpsMakeFunc("array_length", (List*)list_make2(plpsMakeColumnRef(PG_CONSTRAINT, "conkey"), plpsMakeIntConst(1))),
                             plpsMakeIntConst(1), -1);
-    Node* joinConstraint = plpsMakeSimpleJoinNode(JOIN_LEFT,  joinDescription, pgConstraint, 
-                                (Node*)makeA_Expr(AEXPR_AND, NIL, 
-                                    (Node*)makeA_Expr(AEXPR_AND, NIL, quals4, quals5, -1), 
+    Node* joinConstraint = plpsMakeSimpleJoinNode(JOIN_LEFT,  joinDescription, pgConstraint,
+                                (Node*)makeA_Expr(AEXPR_AND, NIL,
+                                    (Node*)makeA_Expr(AEXPR_AND, NIL, quals4, quals5, -1),
                                     quals6, -1));
-    
+
     Node* pgAttrdef = (Node*)makeRangeVar(NULL, PG_ATTRDEF, -1);
-    Node* quals7 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"), 
+    Node* quals7 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_CLASS_NAME, "oid"),
                             plpsMakeColumnRef(PG_ATTRDEF, "adrelid"), -1);
     A_Indirection* a = makeNode(A_Indirection);
     a->arg = (Node *)plpsMakeColumnRef(PG_CONSTRAINT, "conkey");
@@ -1036,22 +1036,22 @@ static Node* makeShowTableStatusJoinTable()
 	ai->lidx = NULL;
 	ai->uidx = plpsMakeIntConst(1);
     a->indirection = (List*)list_make1((Node*)ai);
-    Node* quals8 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_ATTRDEF, "adnum"), 
+    Node* quals8 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_ATTRDEF, "adnum"),
                             (Node*)a, -1);
     Node* joinAttrdef = plpsMakeSimpleJoinNode(JOIN_LEFT,  joinConstraint,  pgAttrdef,
                                 (Node*)makeA_Expr(AEXPR_AND, NIL, quals7, quals8, -1));
-    
+
     Node* pgDepend = (Node*)makeRangeVar(NULL, PG_DEPEND, -1);
-    Node* quals9 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_ATTRDEF, "oid"), 
+    Node* quals9 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_ATTRDEF, "oid"),
                             plpsMakeColumnRef(PG_DEPEND, "objid"), -1);
-    Node* quals10 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", 
-                            plpsMakeColumnRef(PG_DEPEND, "refobjsubid"), 
+    Node* quals10 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=",
+                            plpsMakeColumnRef(PG_DEPEND, "refobjsubid"),
                             plpsMakeIntConst(0), -1);
     Node* joinDepend = plpsMakeSimpleJoinNode(JOIN_LEFT,  joinAttrdef,  pgDepend,
                                 (Node*)makeA_Expr(AEXPR_AND, NIL, quals9, quals10, -1));
-    
+
     return (Node*)joinDepend;
 }
 
@@ -1064,10 +1064,10 @@ static Node* makeShowTableStatusJoinTable()
  * FROM
  * (
  *     SELECT pg_class.relname AS "name",
- *         CASE WHEN pg_class.relkind='v' THEN NULL 
+ *         CASE WHEN pg_class.relkind='v' THEN NULL
  *         WHEN POSITION('ustore' IN lower(pg_class.reloptions::TEXT)) > 0 THEN 'USTORE' ELSE 'ASTORE' END AS "engine",
  *         NULL AS "version",
- *         CASE WHEN pg_class.relkind='v' THEN NULL 
+ *         CASE WHEN pg_class.relkind='v' THEN NULL
  *         WHEN POSITION('column' IN pg_class.reloptions::TEXT) > 0 THEN 'COLUMN' ELSE 'ROW' END AS "row_format",
  *         pg_class.reltuples as "rows",
  *         0 as "avg_row_length",
@@ -1092,11 +1092,11 @@ static Node* makeShowTableStatusJoinTable()
  *         LEFT JOIN pg_attrdef ON pg_class.oid=pg_attrdef.adrelid and pg_attrdef.adnum=pg_constraint.conkey[1]
  *         LEFT JOIN pg_depend ON pg_attrdef.oid=pg_depend.objid and pg_depend.refobjsubid=0
  *     WHERE
- *         pg_class.relkind in ('r', 'v') 
+ *         pg_class.relkind in ('r', 'v')
  *         AND pg_namespace.nspname = `current_schema or input schemaname` // the input parameter, not valid sql
  *         AND a_expr // where clause or like 'pattern' converted
  * )
- * 
+ *
  * @param schemaName
  * @param likeWhereOpt
  * @param isLikeExpr
@@ -1447,7 +1447,7 @@ static Node* makeShowOpenTablesWhereTarget(Node *likeWhereOpt)
  *    FROM pg_open_tables(`null or input schemaname`) o
  *    WHERE o.relname IS NOT NULL
  *    AND a_expr // where clause or like 'pattern' converted
- * 
+ *
  * @param schemaName
  * @param likeWhereOpt
  * @param isLikeExpr

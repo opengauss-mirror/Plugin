@@ -171,7 +171,7 @@ transformBoolExpr(ParseState *pstate, BoolExpr *a)
 
 	return (Node *) makeBoolExpr(a->boolop, args, a->location);
 }
-static inline bool IsAutoIncrementColumn(TupleDesc rdAtt, int attrNo) 
+static inline bool IsAutoIncrementColumn(TupleDesc rdAtt, int attrNo)
 {
     return rdAtt->constr && rdAtt->constr->cons_autoinc && rdAtt->constr->cons_autoinc->attnum == attrNo;
 }
@@ -259,7 +259,7 @@ static Const* BuildColumnBaseValue(Form_pg_attribute attTup)
         Relation enumRel = heap_open(EnumRelationId, AccessShareLock);
         CatCList* items = SearchSysCacheList1(ENUMTYPOIDNAME, ObjectIdGetDatum(attTup->atttypid));
         int itemCnt = items->n_members;
-        
+
         for (int eindex = 0; eindex < itemCnt; ++eindex) {
             HeapTuple enumTup = t_thrd.lsc_cxt.FetchTupleFromCatCList(items, eindex);
             Form_pg_enum item = (Form_pg_enum)GETSTRUCT(enumTup);
@@ -269,7 +269,7 @@ static Const* BuildColumnBaseValue(Form_pg_attribute attTup)
                                                   attTup->atttypid);
                 ReleaseSysCacheList(items);
                 heap_close(enumRel, AccessShareLock);
-                
+
                 return makeConst(attTup->atttypid,
                                  attTup->atttypmod,
                                  attTup->attcollation,
@@ -301,12 +301,12 @@ static void AddDefaultExprNode(ParseState* pstate)
         return;
     }
     pstate->rightRefState->isInsertHasRightRef = true;
-    
+
     Relation relation = (Relation)linitial(pstate->p_target_relation);
     TupleDesc rdAtt = relation->rd_att;
     int fieldCnt = rdAtt->natts;
     refState->constValues = (Const**)palloc0(sizeof(Const*) * fieldCnt);
-    
+
     eval_const_expressions_context context;
     context.boundParams = nullptr;
     context.root = nullptr;
@@ -330,7 +330,7 @@ static void AddDefaultExprNode(ParseState* pstate)
             } else if (IsA(node, FuncExpr)) {
                 FuncExpr* expr = (FuncExpr*)node;
                 List* args = expr->args;
-                Expr* simple = simplify_function(expr->funcid, expr->funcresulttype, exprTypmod((const Node*)expr), 
+                Expr* simple = simplify_function(expr->funcid, expr->funcresulttype, exprTypmod((const Node*)expr),
                                                     expr->funccollid, expr->inputcollid, &args, true, false, &context);
                 if (simple && IsA(simple, Const)) {
                     refState->constValues[i] = (Const*)simple;
@@ -782,7 +782,7 @@ static Node* replaceExprAliasIfNecessary(ParseState* pstate, char* colname, Colu
                     (errcode(ERRCODE_UNDEFINED_COLUMN),
                      errmsg("Alias \"%s\" reference with ROWNUM included is invalid.", colname),
                      parser_errposition(pstate, cref->location)));
-#endif					 
+#endif
             } else if (contain_volatile_functions((Node*)tle->expr)) {
                 ereport(ERROR,
                     (errcode(ERRCODE_UNDEFINED_COLUMN),
@@ -999,7 +999,7 @@ Node* transformColumnRef(ParseState* pstate, ColumnRef* cref)
                                 "Alias \"%s\" contains subplan, which is not supported to use in grouping() function",
                                 colname)));
                 }
-                /* 
+                /*
                  * Now give the p_bind_variable_columnref_hook, check column index. only DBE_SQL can get here.
                  */
                 if (node == NULL) {
@@ -1218,7 +1218,7 @@ Node* transformColumnRef(ParseState* pstate, ColumnRef* cref)
 
         }
     }
-    
+
     if (node == NULL && u_sess->attr.attr_sql.sql_compatibility == A_FORMAT) {
         node = tryTransformFunc(pstate, cref->fields, cref->location);
         if (node) {
@@ -2012,7 +2012,7 @@ void CheckOutParamIsConst(PLpgSQL_expr* expr)
     function->out_param_varno = -1;     /* set up for no OUT param */
     function->resolve_option = GetResolveOption();
     function->fn_cxt = CurrentMemoryContext;
-    
+
     PLpgSQL_compile_context* curr_compile = u_sess->plsql_cxt.curr_compile_context;
     estate->ndatums = curr_compile->plpgsql_nDatums;
     estate->datums = (PLpgSQL_datum **)palloc(sizeof(PLpgSQL_datum *) * curr_compile->plpgsql_nDatums);
@@ -2203,7 +2203,7 @@ static Node* transformSelectIntoVarList(ParseState* pstate, SelectIntoVarList* s
     }
     pstate->p_hasSubLinks = true;
     qtree = parse_sub_analyze(sublink->subselect, pstate, NULL, false, true);
-    
+
     if (!IsA(qtree, Query) || qtree->commandType != CMD_SELECT || qtree->utilityStmt != NULL) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_OPERATION), errmsg("unexpected non-SELECT command in SubLink")));
     }
@@ -3088,7 +3088,7 @@ static Node* transformCollateClause(ParseState* pstate, CollateClause* c)
         return (Node*)newc;
     }
 
-    /* 
+    /*
      * In B compatibility, binary type expression is collatable.
      * The collation of binary type expression can only be "binary".
      */

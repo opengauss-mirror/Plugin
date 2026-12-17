@@ -215,7 +215,7 @@ static void pcb_error_callback(void* arg)
     }
 }
 
-/* 
+/*
  * For timeseries table to identify hidden column type and return NULL or
  * build a Var node for an attribute identified by RTE and attrno for others.
  */
@@ -427,7 +427,7 @@ ArrayRef* transformArraySubscripts(ParseState* pstate, Node* arrayBase, Oid arra
                 pstate, subexpr, exprType(subexpr), INT4OID, -1, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST,
                 NULL, NULL, -1);
         }
-       
+
         if (subexpr == NULL) {
             ereport(ERROR,
                 (errcode(ERRCODE_DATATYPE_MISMATCH),

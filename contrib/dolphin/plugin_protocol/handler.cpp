@@ -514,7 +514,7 @@ static bool parse_query_bind_params(uint param_count,
 int execute_text_protocol_sql(const char *sql)
 {
     int rc;
-    
+
     start_xact_command();
 
     if (!u_sess->attr.attr_storage.phony_autocommit) {
@@ -593,7 +593,7 @@ int execute_com_stmt_prepare(StringInfo buf)
     if (param_count != 0 && !client_dep_eof) {
         send_network_eof_packet();
     }
-    
+
     for (int i = 0; i < column_count; i++) {
         dolphin_column_definition column_field;
         /* Use real column attributes for column name, matching COM_QUERY behavior. */
@@ -883,7 +883,7 @@ void execute_com_stmt_close(StringInfo buf)
 void execute_com_field_list(char *tableName)
 {
     int rc;
-    
+
     start_xact_command();
 
     SPI_STACK_LOG("connect", NULL, NULL);
@@ -920,7 +920,7 @@ void execute_com_field_list(char *tableName)
             send_new_eof_packet();
         }
     }
-    
+
     DestroyStringInfo(sql);
     DestroyStringInfo(buf);
 

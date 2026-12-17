@@ -411,10 +411,10 @@ static RangeTblEntry *
 transformVLEtoRTE(cypher_parsestate *pstate, SelectStmt *vle, Alias *alias);
 static Node *genVLEEdgeSubselect(cypher_parsestate *pstate, cypher_relationship *crel,
 								 char *aliasname);
-static Alias* makeAliasNoDup(char* aliasname, List* colnames);  
+static Alias* makeAliasNoDup(char* aliasname, List* colnames);
 static ResTarget* makeSimpleResTarget(char* field, char* name) ;
 static Node * genEdgeUnion(cypher_parsestate *pstate,char *edge_label, bool only, int location);
-static char * getEdgeColname(cypher_relationship *crel, bool prev);                              
+static char * getEdgeColname(cypher_relationship *crel, bool prev);
 static SelectStmt *genVLESubselect(cypher_parsestate *pstate, cypher_relationship *crel,bool pathout);
 static Node *genVLELeftChild(cypher_parsestate *pstate, cypher_relationship *crel,
 							 bool out, bool pathout);
@@ -2066,10 +2066,10 @@ static TargetEntry *find_target_list_entry(cypher_parsestate *cpstate,
     Node *expr;
     ListCell *lt;
     TargetEntry *te;
-    
+
     if (IsA(node, ColumnRef)) {
         ColumnRef *cref = (ColumnRef *)node;
-        
+
 	    int	 nfields = list_length(cref->fields);
         Node* field1 = (Node*)linitial(cref->fields);
 	    if (nfields == 1) {
@@ -2158,7 +2158,7 @@ static Query *transform_cypher_with(cypher_parsestate *cpstate,
     wrapper->prev = clause->prev;
 
     return transform_cypher_clause_with_where(cpstate, transform_cypher_return,
-                                              wrapper, self->where); 
+                                              wrapper, self->where);
 }
 
 static Query *transform_cypher_clause_with_where(cypher_parsestate *cpstate,
@@ -2204,7 +2204,7 @@ static Query *transform_cypher_clause_with_where(cypher_parsestate *cpstate,
 
         where_qual = coerce_cypher_expr_to_boolean(pstate, where_qual,
                                                    "WHERE");
-        
+
         query->jointree = makeFromExpr(pstate->p_joinlist, where_qual);
         assign_query_collations(pstate, query);
     }
@@ -3965,7 +3965,7 @@ static FuncCall *prevent_duplicate_edges(cypher_parsestate *cpstate,
         else if (entity->type == ENT_VLE_EDGE)
         {
             is_vle_edge = true;
-            edges = lappend(edges, entity->expr); 
+            edges = lappend(edges, entity->expr);
         }
     }
 
@@ -4061,7 +4061,7 @@ static Node *
 getColumnVar(cypher_parsestate *cpstate, transform_entity *edge, char *colname)
 {
     ParseState *pstate = (ParseState *)cpstate;
-	
+
     if (edge->expr != NULL && IsA(edge->expr, Var))
     {
         if (edge->type == ENT_VLE_EDGE)
@@ -4113,7 +4113,7 @@ getColumnVar(cypher_parsestate *cpstate, transform_entity *edge, char *colname)
                                         makeString(function_name));
             ColumnRef *cr = makeNode(ColumnRef);
             cr->fields = list_make1(makeString(edge->entity.rel->name));
-        
+
             args = list_make1(cr);
             node = (Node *)makeFuncCall(qualified_name, args, -1);
 
@@ -4201,7 +4201,7 @@ static List *make_join_condition_for_edge(cypher_parsestate *cpstate,
      * using ordinary equality quals. This avoids per-row path
      * materialization and the legacy terminal/two-VLE helper functions.
      */
-    if (entity->type == ENT_VLE_EDGE) 
+    if (entity->type == ENT_VLE_EDGE)
     {
         List *quals = NIL;
 
@@ -5011,7 +5011,7 @@ transformVLEtoRTE(cypher_parsestate *cpstate, SelectStmt *vle, Alias *alias)
      /* function is like a plain relation */
     RangeTblRef* rtr = makeNodeFast(RangeTblRef);
     int rtindex = RTERangeTablePosn(pstate, rte, NULL);
-    
+
 
     rtr->rtindex = rtindex;
     List *namespaceoid = list_make1(create_namespace_item(rte, true, true, true,
@@ -5158,7 +5158,7 @@ genInhEdge( cypher_parsestate* cpstate ,RangeVar *r, Oid parentoid)
 
 static void
 getCypherRelType(cypher_relationship *crel, char **typname)
-{ 
+{
 
 	if (crel->label == NULL || strlen(crel->label) ==0)
 	{
@@ -5226,7 +5226,7 @@ genVLEEdgeSubselect(cypher_parsestate *cpstate, cypher_relationship *crel, char 
 			r->alias = alias;
 			edge = (Node *) r;
 		}
- 
+
 
 		heap_close(rel, NoLock);
 	}
@@ -5314,7 +5314,7 @@ genEdgeSimple(char *aliasname,cypher_parsestate *cpstate)
 
     label_name_func_expr = makeFuncCall(list_make2(makeString("ag_catalog"),
                                    makeString("_label_name")),
-                                        label_name_args, -1);                                    
+                                        label_name_args, -1);
     label_name_func_expr->location = -1;
     args=lcons(id, list_make4(start, end, label_name_func_expr, prop_map));
 
@@ -5708,7 +5708,7 @@ static transform_entity *transform_VLE_edge_entity_newlogic(cypher_parsestate *c
         Assert(vertices_var != NULL);
     }
     if (out)
-    {	
+    {
         FuncExpr *fexpr;
         List *args = list_make1(var);
         Oid func_oid = InvalidOid;
@@ -5736,7 +5736,7 @@ static transform_entity *transform_VLE_edge_entity_newlogic(cypher_parsestate *c
     target_nodes->graph_oid =cpstate->graph_oid;
     target_nodes->label_name = rel->label;
     target_nodes->edge_property_constraint = (Node *)transform_cypher_expr(cpstate,  rel->props,
-                                                   EXPR_KIND_VALUES); 
+                                                   EXPR_KIND_VALUES);
     FuncCall *	funcall = (FuncCall *) rel->varlen;
     List * args =   funcall->args;
     Node *lidx = (Node*)list_nth(args, 3);
@@ -5933,7 +5933,7 @@ static List *transform_match_entities(cypher_parsestate *cpstate, Query *query,
             if (node->props)
             {
                 Node *n = NULL;
-                
+
                 Node *prop_expr = NULL;
                 Node *prop_var = NULL;
 
@@ -5970,7 +5970,7 @@ static List *transform_match_entities(cypher_parsestate *cpstate, Query *query,
                     prop_expr = make_properties_expr(prop_var);
                 }
 
-                 
+
                 n = create_property_constraint_function(cpstate, entity, node->props,
                                                 prop_expr);
 
@@ -6006,7 +6006,7 @@ static List *transform_match_entities(cypher_parsestate *cpstate, Query *query,
                         rel->dir == CYPHER_REL_DIR_NONE &&
                         !prev_entity->in_join_tree)
                 {
-                    
+
                     cypher_node *node = (cypher_node *)lfirst(lnext(lc));
 
                     if (!INCLUDE_NODE_IN_JOIN_TREE(path, node))
@@ -6112,7 +6112,7 @@ static List *transform_match_entities(cypher_parsestate *cpstate, Query *query,
                 /* add the entity in */
                 cpstate->entities = lappend(cpstate->entities, vle_entity);
                 entities = lappend(entities, vle_entity);
-                
+
                 prev_entity = entity;
             }
 
@@ -6859,7 +6859,7 @@ static Expr *transform_cypher_node(cypher_parsestate *cpstate,
         if (entity != NULL && (te || previous_clause_var)) {
             cn = (cypher_node *)entity->entity.node;
             refs_var = true;
-         
+
         }
         /* If the variable already exists, verify that it is for a vertex */
         if (refs_var)
@@ -6885,7 +6885,7 @@ static Expr *transform_cypher_node(cypher_parsestate *cpstate,
                         errmsg("variable '%s' is for a path", node->name),
                         parser_errposition(pstate, node->location)));
             }
-    
+
         }
 
         /* If their is a te but no entity, it implies that their is
@@ -7089,7 +7089,7 @@ static Expr *transform_cypher_node(cypher_parsestate *cpstate,
     {
         rel_name = AG_DEFAULT_LABEL_VERTEX;
     }
-    
+
     label_range_var = makeRangeVar(schema_name, rel_name, -1);
     alias = makeAlias(node->name, NIL);
     rte = addRangeTableEntry(pstate, label_range_var, alias,

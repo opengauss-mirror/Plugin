@@ -790,7 +790,7 @@ static void InitSpqConfigureNamesBool()
                              &u_sess->attr.attr_spq.spq_optimizer_extract_dxl_stats_all_nodes,
                              false,
                              PGC_USERSET,
-                             0,   
+                             0,
                              NULL,
                              NULL,
                              NULL);

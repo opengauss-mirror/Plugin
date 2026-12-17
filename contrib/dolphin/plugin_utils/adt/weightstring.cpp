@@ -576,4 +576,3 @@ Datum weight_string_bit(PG_FUNCTION_ARGS)
 }
 
 #endif
-

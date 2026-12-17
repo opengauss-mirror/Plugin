@@ -314,11 +314,11 @@ void init_dolphin_proto(char* database_name)
     if (g_proto_ctx.mysql_ca[0] == '\0') {
         int ret = strcpy_s(g_proto_ctx.mysql_ca, NAMEDATALEN, "cacert.pem");
         securec_check(ret, "\0", "\0");
-    } 
+    }
     if (g_proto_ctx.mysql_server_cert[0] == '\0') {
         int ret = strcpy_s(g_proto_ctx.mysql_server_cert, NAMEDATALEN, "server.crt");
         securec_check(ret, "\0", "\0");
-    } 
+    }
     if (g_proto_ctx.mysql_server_key[0] == '\0') {
         int ret = strcpy_s(g_proto_ctx.mysql_server_key, NAMEDATALEN, "server.key");
         securec_check(ret, "\0", "\0");
@@ -503,7 +503,7 @@ static uint32 dolphinnamehashfast(Datum datum)
     char *ckey = (char*)palloc0(NAMEDATALEN);
     errno_t ss_rc = memcpy_s(ckey, NAMEDATALEN, key, strlen(key) + 1);
     securec_check(ss_rc, "\0", "\0");
-     
+
     pg_strtolower(ckey);
     return hash_any((unsigned char*)ckey, strlen(ckey));
 }
@@ -1717,7 +1717,7 @@ void create_dolphin_extension()
     /*
     * change enable_full_encryption to false here to avoid SPI crush
     * when dealing with sql contains polymorphic type.
-    */   
+    */
     bool pre_enable_full_encryption = u_sess->attr.attr_common.enable_full_encryption;
     u_sess->attr.attr_common.enable_full_encryption = false;
 #ifndef ENABLE_LITE_MODE
@@ -2130,4 +2130,3 @@ static void *DeparseCollectedCommand(int type, CollectedCommand *cmd, CollectedA
     }
     return NULL;
 }
-

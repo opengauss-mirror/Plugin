@@ -1986,7 +1986,7 @@ void ProcessCopyOptions(CopyState cstate, bool is_from, List* options)
             cstate->is_useeof = defGetBoolean(defel);
 #ifdef DOLPHIN
         } else if (pg_strcasecmp((defel->defname), "compatibility") == 0) {
-            cstate->is_compatible = defGetBoolean(defel);           
+            cstate->is_compatible = defGetBoolean(defel);
         } else if (pg_strcasecmp((defel->defname), "ignore") == 0) {
             cstate->is_ignore = defGetBoolean(defel);
         } else if (pg_strcasecmp((defel->defname), "replace") == 0) {
@@ -4451,7 +4451,7 @@ uint64 CopyFrom(CopyState cstate)
         } else if (cstate->is_compatible && RelationIsColStore(cstate->rel)) {
             ereport(ERROR,
                 (errcode(ERRCODE_WRONG_OBJECT_TYPE),
-                    errmsg("load cannot support colstore table \"%s\"", RelationGetRelationName(cstate->rel))));       
+                    errmsg("load cannot support colstore table \"%s\"", RelationGetRelationName(cstate->rel))));
 #endif
         } else if (RELKIND_IS_SEQUENCE(cstate->rel->rd_rel->relkind))
             ereport(ERROR,
@@ -5374,7 +5374,7 @@ uint64 CopyFrom(CopyState cstate)
                                 continue;
                             }
                         } else if (cstate->is_replace) {
-                            /* 
+                            /*
                             * for replace we don't need to check conflict for inserting index
                             * since we already clear all conflicts above.
                             */
@@ -5823,7 +5823,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     int i = 0;
 
     ExecStoreTuple(bufferedTuple, myslot, InvalidBuffer, false);
-    if (!ExecCheckIndexConstraints(myslot, estate, 
+    if (!ExecCheckIndexConstraints(myslot, estate,
         actualHeap,
         partition,
         &isgpi, bucketId, &conflictInfo, &conflictPartOid, &conflictBucketid)) {
@@ -5834,7 +5834,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     }
 
     (void)tableam_tuple_insert(rel, bufferedTuple, mycid, hiOptions, bistate);
-        
+
     oldcontext = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
 
 #ifdef ENABLE_HTAP
@@ -5898,7 +5898,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
     Oid partitionOid = InvalidOid;
     bool ignore = DB_IS_CMPT(B_FORMAT) && estate->es_plannedstmt != NULL && estate->es_plannedstmt->hasIgnore;
     bool tryInSingleMode = false;
- 
+
 
     if (bufferedTuples == NULL)
         return;
@@ -8037,7 +8037,7 @@ static bool CopyReadLineTextTemplate(CopyState cstate)
             (!cstate->is_compatible || !last_was_esc)) {
 #else
         if (cstate->eol_type == EOL_UD && c == cstate->eol[0] && (!csv_mode || !in_quote)) {
-#endif            
+#endif
             int remainLen = strlen(cstate->eol) - 1;
             int pos = 0;
 
@@ -9524,7 +9524,7 @@ void SetFixedAlignment(TupleDesc tupDesc, Relation rel, FixFormatter* formatter,
                         errmsg("column \"%s\" of relation \"%s\" does not exist", name, RelationGetRelationName(rel))));
             else
                 ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("column \"%s\" does not exist", name)));
-            
+
             return; /* suppress the static check warmings */
         }
 
@@ -9909,7 +9909,7 @@ char* TrimStrQuote(const char* str, bool isQuote)
     return cpyStr;
 }
 
-char* TrimStr(const char* str) 
+char* TrimStr(const char* str)
 {
     return TrimStrQuote(str, false);
 }
@@ -12049,7 +12049,7 @@ static List* ExecInsertIndexTuplesWithoutCheck(TupleTableSlot* slot, ItemPointer
     return result;
 }
 
-   
+
 static bool DoReplace(TupleTableSlot* myslot, EState* estate, ResultRelInfo* resultRelInfo, ReplaceData* replaceData, CopyState cstate)
 {
     // most conflict check times should be the number of unique and primary index.
@@ -12294,7 +12294,7 @@ static char* RepalceInvalidNull(TupleDesc tupDesc, int index)
     int16 targetLen = att_tup.attlen;
     bool targetByval = att_tup.attbyval;
     bool targetIsTimetype = (targetType == DATEOID || targetType == TIMESTAMPOID || targetType == TIMESTAMPTZOID ||
-                             targetType == TIMETZOID || targetType == INTERVALOID || targetType == TINTERVALOID || 
+                             targetType == TIMETZOID || targetType == INTERVALOID || targetType == TINTERVALOID ||
                              targetType == SMALLDATETIMEOID);
     char* string;
     if (!targetIsTimetype) {
@@ -12311,7 +12311,7 @@ static char* RepalceInvalidNull(TupleDesc tupDesc, int index)
                     case PATHOID: {
                         string = "0,0";
                         break;
-                    }                   
+                    }
                     case CIRCLEOID: {
                         string = "0,0,0";
                         break;
@@ -12324,14 +12324,14 @@ static char* RepalceInvalidNull(TupleDesc tupDesc, int index)
                     case JSONOID:
                     case JSONBOID: {
                         string = "0";
-                        break;    
+                        break;
                     }
                     case NAMEOID:
                     case XMLOID:
                     case BITOID: {
                         string = "";
-                        break;    
-                    }                
+                        break;
+                    }
                     default: {
                         bool targetIsVarlena = (!targetByval) && (targetLen == -1);
                         if (targetIsVarlena) {

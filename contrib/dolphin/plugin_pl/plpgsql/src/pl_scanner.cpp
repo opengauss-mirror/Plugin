@@ -629,7 +629,7 @@ void plpgsql_process_stmt_array(StringInfo buf, List* bracket_loc)
 }
 
 /*
- * Peek one tokens ahead in the input stream. 
+ * Peek one tokens ahead in the input stream.
  *
  * NB: no variable or unreserved keyword lookup is performed here, they will
  * be returned as IDENT. Reserved keywords are resolved as usual.
@@ -725,7 +725,7 @@ void plpgsql_yyerror(const char* message, bool isError)
         }
 #else
         errstate = ERROR;
-#endif 
+#endif
     int lines = 0;
     int rc = CompileWhich();
     if (rc != PLPGSQL_COMPILE_NULL) {
@@ -1282,7 +1282,7 @@ bool plpgsql_is_token_keyword(int token)
 {
 #define MIN(A, B) ((B) < (A) ? (B) : (A))
 #define MAX(A, B) ((B) > (A) ? (B) : (A))
-    if ((token >= MIN(ReservedPLKeywordTokens[0], UnreservedPLKeywordTokens[0])) 
+    if ((token >= MIN(ReservedPLKeywordTokens[0], UnreservedPLKeywordTokens[0]))
         && (token <= MAX(ReservedPLKeywordTokens[lengthof(ReservedPLKeywordTokens) - 1],
                          UnreservedPLKeywordTokens[lengthof(UnreservedPLKeywordTokens) - 1]))) {
         return true;
@@ -1340,7 +1340,7 @@ static PLpgSQL_package* compilePackageSpec(Oid pkgOid, bool isNestedCompile)
                 errmsg("compile status should be none status.")));
         }
     }
-    
+
     TokenAuxData temp_pushback_auxdata[MAX_PUSHBACKS];
     for (int i = 0; i < MAX_PUSHBACKS; i++) {
         temp_pushback_auxdata[i] = pushback_auxdata[i];
@@ -1421,7 +1421,7 @@ PLpgSQL_datum* GetPackageDatum(List* name, bool* isSamePackage)
             list_append_unique_oid(u_sess->plsql_cxt.pkg_dependencies, pkgOid);
         MemoryContextSwitchTo(temp);
     }
-    
+
     if (pkg == NULL) {
         MemoryContext temp = MemoryContextSwitchTo(curr_compile->compile_tmp_cxt);
         pkg = compilePackageSpec(pkgOid, true);

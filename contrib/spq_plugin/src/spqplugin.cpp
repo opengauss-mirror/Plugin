@@ -175,7 +175,7 @@ static bool check_disable_spq_planner_walker(Node *node, void *context)
                 break;
             case RTE_SUBQUERY:
                 if (check_disable_spq_planner_walker((Node *)rte->subquery, context))
-                    return true; 
+                    return true;
                 break;
             case RTE_JOIN:
             case RTE_CTE:
@@ -185,7 +185,7 @@ static bool check_disable_spq_planner_walker(Node *node, void *context)
             case RTE_VOID:
             default:
                 CHECK_RETURN_HELP_LOG(true, "the RTEKIND is not supported");
-        }     
+        }
     }
 
     return query_tree_walker(query, (bool (*)())check_disable_spq_planner_walker, context, 0);
@@ -299,7 +299,7 @@ PlannedStmt* spq_optimize_query(Query* parse, int cursorOptions, ParamListInfo b
     if ((cursorOptions & CURSOR_OPT_SPQ_OK) && should_spq_planner(parse)) {
         t_thrd.spq_ctx.spq_role = ROLE_QUERY_COORDINTOR;
         t_thrd.spq_ctx.spq_session_id = u_sess->debug_query_id;
-        t_thrd.spq_ctx.current_id = 0; 
+        t_thrd.spq_ctx.current_id = 0;
         t_thrd.spq_ctx.skip_direct_distribute_result = false;
         // if build spq plan fail go back
         result = spq_planner(parse, boundParams);
@@ -480,4 +480,3 @@ void spqplugin_invoke(void)
     ereport(DEBUG2, (errmsg("dummy function to let process load this library.")));
     return;
 }
-

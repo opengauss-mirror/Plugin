@@ -1539,7 +1539,7 @@ CQueryMutators::RunWindowProjListMutator(Node *node,
 		SContextIncLevelsupMutator levelsUpContext(
 			context->m_current_query_level,
 			true /* should_fix_top_level_target_list */);
-		WindowFunc *window_func = 
+		WindowFunc *window_func =
 			(WindowFunc *)spqdb::MutateExpressionTree(node, (MutatorWalkerFn)RunIncrLevelsUpMutator, &levelsUpContext);
 		SPQOS_ASSERT(IsA(window_func, WindowFunc));
 
@@ -1606,7 +1606,7 @@ CQueryMutators::RunWindowProjListMutator(Node *node,
 		// recurse into Query nodes
 		context->m_current_query_level++;
 		Query *result = spqdb::MutateQueryTree((Query *)node, (MutatorWalkerFn)RunWindowProjListMutator, context, 0);
-        
+
 		context->m_current_query_level--;
 
 		return (Node *) result;

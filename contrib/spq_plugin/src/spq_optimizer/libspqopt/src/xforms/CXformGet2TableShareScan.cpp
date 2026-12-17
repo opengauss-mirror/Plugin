@@ -52,7 +52,7 @@ CXformGet2TableShareScan::CXformGet2TableShareScan
 //        Compute promise of xform
 //
 //---------------------------------------------------------------------------
-CXform::EXformPromise 
+CXform::EXformPromise
 CXformGet2TableShareScan::Exfp
     (
     CExpressionHandle &exprhdl
@@ -60,13 +60,13 @@ CXformGet2TableShareScan::Exfp
     const
 {
     CLogicalGet *popGet = CLogicalGet::PopConvert(exprhdl.Pop());
-    
+
     CTableDescriptor *ptabdesc = popGet->Ptabdesc();
     if (ptabdesc->IsPartitioned())
     {
         return CXform::ExfpNone;
     }
-    
+
     return CXform::ExfpHigh;
 }
 
@@ -97,15 +97,15 @@ CXformGet2TableShareScan::Transform
 
     // create/extract components for alternative
     CName *pname = SPQOS_NEW(mp) CName(mp, popGet->Name());
-    
+
     CTableDescriptor *ptabdesc = popGet->Ptabdesc();
     ptabdesc->AddRef();
-    
+
     CColRefArray *pdrgpcrOutput = popGet->PdrspqcrOutput();
     SPQOS_ASSERT(NULL != pdrgpcrOutput);
 
     pdrgpcrOutput->AddRef();
-    
+
     // create alternative expression
     CExpression *pexprAlt = SPQOS_NEW(mp) CExpression(
         mp,
@@ -116,4 +116,3 @@ CXformGet2TableShareScan::Transform
 
 
 // EOF
-

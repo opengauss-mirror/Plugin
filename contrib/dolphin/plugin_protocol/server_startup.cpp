@@ -201,7 +201,7 @@ void define_dolphin_server_guc()
         PGC_USERSET,
         0,
         NULL, AssignMysqlCa, NULL);
-                             
+
     DefineCustomStringVariable(
         "dolphin.mysql_server_cert",
         "Initialize MySQL server-cert file name.",
@@ -211,7 +211,7 @@ void define_dolphin_server_guc()
         PGC_USERSET,
         0,
         NULL, AssignMysqlServerCert, NULL);
-                             
+
     DefineCustomStringVariable(
         "dolphin.mysql_server_key",
         "Initialize MySQL server-key file name.",
@@ -260,7 +260,7 @@ static bool isNotWildcard(void *val1, void *val2)
     ListCell* cell = (ListCell*)val1;
     char* nodename = (char*)val2;
     char* curhost = (char*)lfirst(cell);
-    
+
     return strcmp(curhost, nodename) != 0;
 }
 
@@ -318,7 +318,7 @@ void server_listen_init(void)
                 break;
             }
         }
-        
+
         if (haswildcard) {
             char *wildcard = "*";
             elemlist = list_cell_clear(elemlist, (void *)wildcard, isNotWildcard);
@@ -394,7 +394,7 @@ void server_listen_init(void)
                 (errmsg("could not create Unix-domain socket for \"%s:%d\"",
                     g_instance.attr.attr_network.UnixSocketDir,
                     g_instance.attr.attr_network.dolphin_server_port)));
-        
+
         // save dolphin sock path
         ret = strcpy_s(g_proto_ctx.sock_path, MAXPGPATH, t_thrd.libpq_cxt.libpq_cold->sock_path);
         securec_check(ret, "\0", "\0");
@@ -464,7 +464,7 @@ const TypeItem* GetItemByTypeOid(Oid oid)
     const TypeItem* typeItem = TypoidHashTableAccess(HASH_FIND, oid, NULL);
     if (typeItem == NULL) {
         /*
-         * Maybe the enum 
+         * Maybe the enum
          */
         Form_pg_type typeForm;
 

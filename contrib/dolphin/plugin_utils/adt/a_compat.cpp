@@ -264,8 +264,8 @@ Datum nls_lower_fmt(PG_FUNCTION_ARGS)
     } else {
         ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("invalid format: %s", arg1_val)));
     }
-    pfree(arg1_val);    
-    return lower(fcinfo);    
+    pfree(arg1_val);
+    return lower(fcinfo);
 }
 
 Datum nls_lower_byte(PG_FUNCTION_ARGS)
@@ -443,8 +443,8 @@ Datum lpad_bit(PG_FUNCTION_ARGS)
 
     pfree_ext(str);
 
-    return DirectFunctionCall3Coll(lpad_bin, PG_GET_COLLATION(), 
-                                  PointerGetDatum(input), PG_GETARG_DATUM(1), 
+    return DirectFunctionCall3Coll(lpad_bin, PG_GET_COLLATION(),
+                                  PointerGetDatum(input), PG_GETARG_DATUM(1),
                                   PG_GETARG_DATUM(2), fcinfo->can_ignore);
 }
 
@@ -725,7 +725,7 @@ static bool inline utf8_string_is_ascii(const char* string, int stringlen)
 template <bool doltrim, bool dortrim, bool single_blank>
 static text* dotrim(const char* string, int stringlen, const char* set, int setlen, int* res_len)
 {
-#ifdef DOLPHIN    
+#ifdef DOLPHIN
     /* Nothing to do if either string or set is empty */
     if (stringlen > 0 && setlen > 0) {
         if (doltrim) {
@@ -734,7 +734,7 @@ static text* dotrim(const char* string, int stringlen, const char* set, int setl
                 stringlen -= setlen;
             }
         }
- 
+
         if (dortrim) {
             const char* tail = string + stringlen - setlen;
             while (stringlen > 0 && tail >= string && memcmp(tail, set, setlen) == 0) {
@@ -911,7 +911,7 @@ static bytea* byteatrim_internal(const char* string, int stringlen, const char* 
                 stringlen -= setlen;
             }
         }
- 
+
         if (dortrim) {
             const char* tail = string + stringlen - setlen;
             while (stringlen > 0 && tail >= string && memcmp(tail, set, setlen) == 0) {

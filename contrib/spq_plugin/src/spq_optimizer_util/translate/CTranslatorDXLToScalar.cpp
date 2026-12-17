@@ -619,12 +619,12 @@ CTranslatorDXLToScalar::TranslateDXLScalarAggrefToScalar(
 	Oid aggtranstype;
     Oid inputTypes[FUNC_MAX_ARGS];
     int numArguments;
- 
+
     aggtranstype = spqdb::GetAggIntermediateResultType(aggref->aggfnoid);
- 
+
     /* extract argument types (ignoring any ORDER BY expressions) */
     numArguments = spqdb::GetAggregateArgTypes(aggref, inputTypes);
- 
+
     /* resolve actual type of transition state, if polymorphic */
     aggtranstype = spqdb::ResolveAggregateTransType(aggref->aggfnoid, aggtranstype, inputTypes, numArguments);
     aggref->aggtrantype = aggtranstype;

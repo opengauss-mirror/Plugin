@@ -96,7 +96,7 @@ Node *create_cypher_vle_plan_state(ExtensiblePlan *cscan)
 		cypher_css->graph_oid = target_nodes->graph_oid;
         cypher_css->edge_property_constraint_expr = target_nodes->edge_property_constraint;
 
-		
+
 
 
     return (Node *)cypher_css;
@@ -176,7 +176,7 @@ initArrayResult(Oid element_type, MemoryContext rcontext, bool subcontext)
 static void ExecInitGraphVLE(ExtensiblePlanState *pstate, EState *estate,
                                 int eflags)
 {
-		
+
 	List	   *scan_label_oids = NIL;
 	char	   *label_name;
 	Oid			label_rel_id;
@@ -258,7 +258,7 @@ static void ExecInitGraphVLE(ExtensiblePlanState *pstate, EState *estate,
 				tupleDescriptor) ;
 			vle_state->current_scan_tuple = slot;
 		}
-		
+
 		InitResultRelInfo(target_rel_infos,
 						  relation,
 						  0,	/* dummy rangetable index */
@@ -275,7 +275,7 @@ static void ExecInitGraphVLE(ExtensiblePlanState *pstate, EState *estate,
 
 	list_free(scan_label_oids);
 
-    
+
 	/*
 	 * edge_ids(2) : for edge uniqueness.
 	 *
@@ -313,7 +313,7 @@ static void ExecInitGraphVLE(ExtensiblePlanState *pstate, EState *estate,
 	{
 		vle_state->edge_property_constraint = NULL;
 	}
-	
+
 }
 
 
@@ -373,7 +373,7 @@ get_vertex_from_graphid(graphid vertex_id,Oid graph_oid)
 	vertex_label_relid =  get_label_relation(label_name,graph_path_oid);
 	vertex_rel = heap_open(vertex_label_relid, AccessShareLock);
 	ensure_age_relation_supports_raw_access(vertex_rel);
-	
+
 	TupleDesc tupleDescriptor = RelationGetDescr(vertex_rel);
 
     slot = MakeTupleTableSlot();
@@ -401,7 +401,7 @@ get_vertex_from_graphid(graphid vertex_id,Oid graph_oid)
       string_to_agtype(label_name),
 							AGTYPE_P_GET_DATUM((slot)->tts_values[Anum_ag_label_vertex_table_properties - 1]));
 		break;
-    }							
+    }
 
 	age_btree_eq_endscan(scan);
 	heap_close(vertex_rel, AccessShareLock);
@@ -492,13 +492,13 @@ ExecGraphVLE(ExtensiblePlanState *pstate)
 			if (vle_state->use_vertex_output)
 			{
 				array_clear(vle_state->vertices);
-    			
+
 				accumArrayResult(vle_state->vertices,
 								 get_vertex_from_graphid( vle_state->first_start_id, vle_state->graph_oid),
 								 false,
 								 AGTYPEOID,
 								 CurrentMemoryContext);
-				
+
 			}
 
 			if (0 >= vle_state->minimum_output_depth &&
@@ -739,7 +739,7 @@ ExecGraphVLEDFS(cypher_vle_custom_scan_state *vle_state, graphid start_id)
         label_cache_data * label_cache = search_label_graph_id_cache(vle_state->graph_oid, edge_label_id);
 
         char* label_name = NameStr(label_cache->name);
-			
+
 		accumArrayResult(vle_state->edges,
 						 make_edge_from_tuple(vle_state->current_scan_tuple,label_name),
 						 false,
@@ -759,7 +759,7 @@ ExecGraphVLEDFS(cypher_vle_custom_scan_state *vle_state, graphid start_id)
 							 AGTYPEOID,
 							 CurrentMemoryContext);
 		}
-		
+
 
 		return_as_results = vle_state->minimum_output_depth <= vle_scan_depth &&
 			vle_state->maximum_output_depth >= vle_scan_depth;

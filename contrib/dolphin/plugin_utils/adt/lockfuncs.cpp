@@ -396,7 +396,7 @@ char* LocktagToString(const LOCKTAG locktag)
 
     StringInfoData tag;
     initStringInfo(&tag);
-    
+
     appendStringInfo(&tag, "%x:%x:%x:%x:%x:%x", locktag.locktag_field1, locktag.locktag_field2,
         locktag.locktag_field3, locktag.locktag_field4, locktag.locktag_field5, locktag.locktag_type);
 
@@ -411,7 +411,7 @@ static void GetLocktagInfo(const LockInstanceData* instance, Datum values[])
     pfree_ext(blocklocktag);
 }
 
-static char* LockPredTagToString(const PREDICATELOCKTARGETTAG* predTag) 
+static char* LockPredTagToString(const PREDICATELOCKTARGETTAG* predTag)
 {
     LOCKTAG tag;
     Oid dbId = GET_PREDICATELOCKTARGETTAG_DB(*predTag);
@@ -755,7 +755,7 @@ Datum pg_lock_status(PG_FUNCTION_ARGS)
         HeapTuple tuple;
         Datum result;
         char* blocklocktag = NULL;
-        
+
         mystatus->predLockIdx++;
 
         /*
@@ -1658,7 +1658,7 @@ Datum ReleaseAdvisoryLock(PG_FUNCTION_ARGS)
     if (res) {
         SetLockNameHash(lockname, false, true);
         PG_RETURN_INT32(1);
-    }  
+    }
     else
         PG_RETURN_INT32(0);
 }

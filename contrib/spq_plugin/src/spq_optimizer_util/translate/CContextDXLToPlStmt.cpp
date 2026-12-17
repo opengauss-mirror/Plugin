@@ -492,22 +492,22 @@ CContextDXLToPlStmt::GetSlices(int *numSlices_p)
 	PlanSlice *sliceArray;
 	ListCell *lc;
 	int i;
-  
+
 	sliceArray = (PlanSlice *) spqdb::SPQDBAlloc(numSlices * sizeof(PlanSlice));
-  
+
 	i = 0;
 	foreach(lc, m_slices_list)
 	{
 		PlanSlice *src = (PlanSlice *) lfirst(lc);
-  
+
 		memcpy(&sliceArray[i], src, sizeof(PlanSlice));
-  
+
 		i++;
 	}
-  
+
 	m_current_slice = NULL;
 	spqdb::ListFreeDeep(m_slices_list);
-  
+
 	*numSlices_p = numSlices;
 	return sliceArray;
 }
@@ -518,9 +518,9 @@ CContextDXLToPlStmt::GetSubplanSliceIdArray()
 	int *sliceIdArray;
 	ListCell *lc;
 	int i;
-  
+
 	sliceIdArray = (int *) spqdb::SPQDBAlloc(numSubplans * sizeof(int));
-  
+
 	i = 0;
 	foreach(lc, m_subplan_sliceids_list)
 	{

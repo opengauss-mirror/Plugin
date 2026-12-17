@@ -107,7 +107,7 @@ void SetSqlMode(const char* sqlMode, bool raiseError)
 
 /**
  * common function select
- * @param functionName function name  
+ * @param functionName function name
  * @param args args pf function
  * @return selectstmt
  */

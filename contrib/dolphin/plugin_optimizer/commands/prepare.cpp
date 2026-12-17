@@ -27,7 +27,7 @@
  *
  * -------------------------------------------------------------------------
  */
-#include "postgres.h" 
+#include "postgres.h"
 #include "knl/knl_variable.h"
 #include "access/printtup.h"
 #include "access/xact.h"
@@ -499,7 +499,7 @@ void ExecuteQuery(ExecuteStmt* stmt, IntoClause* intoClause, const char* querySt
 
     plan_list = cplan->stmt_list;
 
-    /* 
+    /*
     * Now we can define the portal.
     *
     * DO NOT put any code that could possibly throw an error between the
@@ -611,7 +611,7 @@ void perfer_parse_const_type_as_para_type(Node* expr, Oid param_type)
     if (!IsA(expr, Const)) {
         return;
     }
-    
+
     Const* const_expr = (Const*)expr;
     if (const_expr->consttype == param_type) {
         return;
@@ -634,7 +634,7 @@ void perfer_parse_const_type_as_para_type(Node* expr, Oid param_type)
                 const_expr->constvalue = DirectFunctionCall1(i8toi1, const_expr->constvalue);
             }
             break;
-        
+
         case INT2OID:
             if (const_expr->consttype == INT4OID) {
                 const_expr->constvalue = DirectFunctionCall1(i4toi2, const_expr->constvalue);
@@ -812,7 +812,7 @@ static ParamListInfo EvaluateParams(CachedPlanSource* psrc, List* params, const 
             i++;
         }
     }
-    
+
 
     return paramLI;
 }
@@ -831,7 +831,7 @@ void InitQueryHashTable(void)
     hash_ctl.keysize = NAMEDATALEN;
     hash_ctl.entrysize = sizeof(PreparedStatement);
     hash_ctl.hcxt = u_sess->cache_mem_cxt;
-    
+
     PG_TRY();
     {
         (void)syscalllockAcquire(&u_sess->pcache_cxt.pstmt_htbl_lock);
@@ -1075,9 +1075,9 @@ void StorePreparedStatementCNGPC(const char *stmt_name, CachedPlanSource *planso
     /* Shouldn't get a duplicate entry */
 #ifdef DOLPHIN
     /*
-     * we only let sql: 'prepare xx from stmt' to be replaced by new stmt in dolphin 
+     * we only let sql: 'prepare xx from stmt' to be replaced by new stmt in dolphin
      * here is_share = true then from_sql must be false ,so we do not check again.
-     * means when found a same prepare, and it is not from sql that we need erreport below. 
+     * means when found a same prepare, and it is not from sql that we need erreport below.
      */
     if (from_sql && found && entry != NULL) {
         entry->plansource = plansource;
@@ -1371,7 +1371,7 @@ void DropPreparedStatement(const char* stmt_name, bool showError)
         ResourceOwner tempOwner = t_thrd.utils_cxt.CurrentResourceOwner;
         t_thrd.utils_cxt.CurrentResourceOwner = originalOwner;
         ResourceOwnerDelete(tempOwner);
-    } 
+    }
 }
 
 /*
@@ -1890,14 +1890,14 @@ void GetPreparedStatements(HTAB* htbl, Tuplestorestate* tupStore, TupleDesc tupD
         values[4] = TimestampTzGetDatum(prep_stmt->prepare_time);
         values[5] = build_regtype_array(prep_stmt->plansource->param_types, prep_stmt->plansource->num_params);
         values[6] = BoolGetDatum(prep_stmt->from_sql);
-        
+
         tuplestore_putvalues(tupStore, tupDesc, values, nulls);
     }
 }
 
 void GetThreadPreparedStatements(Tuplestorestate* tupStore, TupleDesc tupDesc, uint64 sessionId)
 {
-    Assert(!ENABLE_THREAD_POOL);    
+    Assert(!ENABLE_THREAD_POOL);
     PgBackendStatus *beentry = t_thrd.shemem_ptr_cxt.BackendStatusArray;
     char* userName = NULL;
 
@@ -1905,19 +1905,19 @@ void GetThreadPreparedStatements(Tuplestorestate* tupStore, TupleDesc tupDesc, u
     {
         for(int i = 0; i < BackendStatusArray_size; i++){
             HTAB* htbl = beentry->my_prepared_queries;
-            
-	    if (beentry->my_pstmt_htbl_lock != NULL)   
-              if ((beentry->st_procpid > 0 || beentry -> st_sessionid > 0) && 
+
+	    if (beentry->my_pstmt_htbl_lock != NULL)
+              if ((beentry->st_procpid > 0 || beentry -> st_sessionid > 0) &&
                   (beentry->st_sessionid == sessionId || sessionId == 0)) {
                   Oid userid = beentry->st_userid;
                   userName = GetUserNameFromId(userid);
                   if (htbl) {
                       (void)syscalllockAcquire(beentry->my_pstmt_htbl_lock);
                        GetPreparedStatements(htbl, tupStore, tupDesc, beentry->st_sessionid, userName);
-                      (void)syscalllockRelease(beentry->my_pstmt_htbl_lock);            
-                } 
+                      (void)syscalllockRelease(beentry->my_pstmt_htbl_lock);
+                }
             }
-    
+
               pfree_ext(userName);
 
               beentry++;
@@ -1927,7 +1927,7 @@ void GetThreadPreparedStatements(Tuplestorestate* tupStore, TupleDesc tupDesc, u
     {
         (void)syscalllockRelease(beentry->my_pstmt_htbl_lock);
         pfree_ext(userName);
-        PG_RE_THROW();	
+        PG_RE_THROW();
     }
      PG_END_TRY();
 }
@@ -2228,9 +2228,9 @@ void RePrepareQuery(ExecuteStmt* stmt)
  *             True            NOT_CAST_BECAUSEOF_GUC    True, we should recompile to make sure the char and
  *                                                        varchar truncation enabled.
  *             False           TRUNC_CAST_QUERY          True, we should recompile to make sure turn off auto
- *                                                        truncation function for char and varchar type data. 
+ *                                                        truncation function for char and varchar type data.
  *             False           NOT_CAST_BECAUSEOF_GUC    False, means we did not use auto truncation function
- *                                                        before, no need to re-compile. 
+ *                                                        before, no need to re-compile.
  *             True/False      UNINVOLVED_QUERY          False, uninvolved query always false.
  *                                                        Don't need re-generate plan.
  */
@@ -2371,7 +2371,7 @@ static ParamListInfo PrepareParamsFromConsts(CachedPlanSource* psrc, List* param
     paramLI->numParams = num_params;
     paramLI->uParamInfo = DEFUALT_INFO;
     paramLI->params_lazy_bind = false;
-    
+
     foreach (l, params) {
         Const* e = (Const*)lfirst(l);
         ParamExternData* prm = &paramLI->params[i];
@@ -2405,7 +2405,7 @@ bool quickPlanner(List* querytree_list, Node* parsetree, const char*queryString,
     if (rte == NULL || rte->ispartrel) {
         return false;
     }
-    constexpr uint32 plancache_namesize = 64; 
+    constexpr uint32 plancache_namesize = 64;
     if (strlen(queryString) >= plancache_namesize) {
         return false;
     }
@@ -2536,7 +2536,7 @@ bool quickPlanner(List* querytree_list, Node* parsetree, const char*queryString,
 
         plan_list = cplan->stmt_list;
 
-        /* 
+        /*
         * Now we can define the portal.
         *
         * DO NOT put any code that could possibly throw an error between the

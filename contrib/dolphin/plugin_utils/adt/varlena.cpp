@@ -1667,7 +1667,7 @@ void text_to_bktmap(text* gbucket, uint2* bktmap, int *bktlen)
     } else {
         ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("bucket map string is invalid")));
     }
-    
+
     pfree_ext(s);
 }
 /*
@@ -1722,7 +1722,7 @@ static int charlen_to_bytelen(const char* p, int n)
 Datum text_substr(PG_FUNCTION_ARGS)
 {
     text* result = NULL;
-    
+
     if (!PG_ARGISNULL(0)  &&VARATT_IS_HUGE_TOAST_POINTER(PG_GETARG_TEXT_PP(0))) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("text_substr could not support more than 1GB clob/blob data")));
@@ -1833,7 +1833,7 @@ text* text_substring(Datum str, int64 start, int64 length, bool length_not_speci
      * start of the string.
      */
     S1 = Max(S, 1);
-    
+
     /* life is easy if the encoding max length is 1 */
     if (eml == 1) {
         S1 = Max(S, 1);
@@ -2845,7 +2845,7 @@ Datum texteq(PG_FUNCTION_ARGS)
 #ifdef DOLPHIN
     text *targ1 = DatumGetTextPP(arg1);
     text *targ2 = DatumGetTextPP(arg2);
- 
+
     len1 = bcTruelen(targ1);
     len2 = bcTruelen(targ2);
 
@@ -2896,7 +2896,7 @@ Datum textne(PG_FUNCTION_ARGS)
 #ifdef DOLPHIN
     text *targ1 = DatumGetTextPP(arg1);
     text *targ2 = DatumGetTextPP(arg2);
- 
+
     len1 = bcTruelen(targ1);
     len2 = bcTruelen(targ2);
     if (len1 != len2) {
@@ -4248,7 +4248,7 @@ Datum bytea_substr_orclcompat(PG_FUNCTION_ARGS)
 
     total = toast_raw_datum_size(str) - VARHDRSZ;
 #ifdef DOLPHIN
-    /* 
+    /*
      * Set length to 0 so that an empty bytea can be returned later.
      */
     if ((length < 0) || (start > total) || (start + total < 0) || (start == 0)) {
@@ -6362,7 +6362,7 @@ static void bin2text(GS_UCHAR* bin_val, char* str, GS_UINT32* size)
 {
     GS_UINT32 bin_size = *size;
     int pos = 0;
- 
+
     for (GS_UINT32 i = 0; i < bin_size; i++) {
         str[pos] = hex_map[(bin_val[i] & 0xF0) >> 4];
         pos++;
@@ -6482,7 +6482,7 @@ Datum sha1(PG_FUNCTION_ARGS)
 
     text* source_text = NULL;
     source_text = PG_GETARG_TEXT_PP(ARG_0);
- 
+
     char* text_str = text_to_cstring(source_text);
     char* source_str = text_str;
 
@@ -6492,7 +6492,7 @@ Datum sha1(PG_FUNCTION_ARGS)
 #else
     GS_UINT32 source_len = strlen(source_str);
 #endif
- 
+
     /* calculate the hash result */
     char* result = (char*)palloc((SHA1_DIGEST_LENGTH * 2 + 1) * (sizeof(char)));
     generate_sha(source_str, source_len, result, SHA1_ALG_TYPE);
@@ -6501,7 +6501,7 @@ Datum sha1(PG_FUNCTION_ARGS)
     /* clean up temp storage */
     pfree(text_str);
     pfree(result);
- 
+
     PG_RETURN_TEXT_P(ret);
 }
 
@@ -6529,24 +6529,24 @@ Datum sha2(PG_FUNCTION_ARGS)
             (errcode(ERRCODE_INVALID_STATUS),
              errmsg("sha2 is supported only in B-format database")));
     }
- 
+
     if (PG_ARGISNULL(ARG_0)) {
         PG_RETURN_NULL();
     }
-    
+
     text* src_text = NULL;
     src_text = PG_GETARG_TEXT_PP(ARG_0);
- 
+
     int64 alg_type = -1;
     if (PG_ARGISNULL(ARG_1)) {
         PG_RETURN_NULL();
     }
     alg_type = PG_GETARG_INT64(ARG_1);
- 
+
     char* text_str = text_to_cstring(src_text);
     char* source_str = text_str;
     GS_UINT32 source_len = strlen(source_str);
- 
+
     GS_UINT32 digest_length = get_hash_digest_length(alg_type);
     if ((digest_length == SHA_ERROR_LENGTH) || (digest_length == SHA1_DIGEST_LENGTH)) {
         PG_RETURN_NULL();
@@ -6827,7 +6827,7 @@ Datum make_scrambled_full_password_sha2(PG_FUNCTION_ARGS)
     ctxDP = NULL;
     EVP_MD_CTX_destroy(ctxDS);
     ctxDS = NULL;
-    
+
     rc = strcpy_s(digest, DOLPHIN_CRYPT_MAX_PASSWORD_SIZE + 1, ctbuffer + (DOLPHIN_CRYPT_MAGIC_LENGTH + DOLPHIN_CRYPT_SALT_LENGTH + 1));
     securec_check(rc, "\0", "\0");
     appendBinaryStringInfo(passwdbuffer, "$A$005$", strlen("$A$005$"));
@@ -9516,7 +9516,7 @@ Datum bytea2binary(PG_FUNCTION_ARGS)
         else
             ereport(ERROR, (errmsg("The input length:%d exceeds the maximum length:0.", length)));
     }
-    
+
     return copy_binary(PointerGetDatum(source), maxlen, false, fcinfo->can_ignore);
 }
 
@@ -9756,7 +9756,7 @@ Datum gs_strcmp(PG_FUNCTION_ARGS)
         ret = -1;
     } else {
         ret = 0;
-    } 
+    }
 
     pfree_ext(str0);
     pfree_ext(str1);
@@ -10035,7 +10035,7 @@ static text* _m_char(FunctionCallInfo fcinfo)
                 case BITOID:
                     quotient = convert_bit_to_int(fcinfo, i);
                     str = char_deal(str, quotient, remainder, remainders, times);
-                    break;                
+                    break;
                 case NUMERICOID:
                     ret_round = (int128)round(numeric_to_double_no_overflow_dolphin((Numeric)PG_GETARG_DATUM(i)));
                     if ((*((int128 *)DatumGetPointer((Datum)(&ret_round)))) >= PG_UINT64_MAX) {
@@ -10149,7 +10149,7 @@ text* _elt(int idx, PG_FUNCTION_ARGS)
         str = char_deal(str, (uint32)result_l, remainder, remainders, times);
         result = cstring_to_text(str.data);
         pfree_ext(str.data);
-    } 
+    }
     return result;
 }
 
@@ -10327,7 +10327,7 @@ static Numeric cmp_get_decimal_type(PG_FUNCTION_ARGS, int argn)
     if (typeoid == NUMERICOID) {
         res = PG_GETARG_NUMERIC(argn);
     } else if (is_unsigned_intType(typeoid)) { //bool, bit or varbit type
-        res = DatumGetNumeric(DirectFunctionCall1(int8_numeric, 
+        res = DatumGetNumeric(DirectFunctionCall1(int8_numeric,
                                                   (int64)parse_unsigned_val(typeoid, str_val)));
     } else {
         res = DatumGetNumeric(DirectFunctionCall3(numeric_in, CStringGetDatum(str_val),
@@ -11597,7 +11597,7 @@ Datum boolxor(PG_FUNCTION_ARGS)
 }
 
 /*
- * Return the code for the leftmost character if that character 
+ * Return the code for the leftmost character if that character
  * is a multi-byte (sequence of one or more bytes) one
  */
 Datum ord_text(PG_FUNCTION_ARGS)
@@ -11609,7 +11609,7 @@ Datum ord_text(PG_FUNCTION_ARGS)
     }
     const char* ptr = VARDATA_ANY(str);
     int len = VARSIZE_ANY_EXHDR(str);
-    if (len == 0) 
+    if (len == 0)
         PG_RETURN_INT128(0);
     int128 result = 0;
 
@@ -11627,7 +11627,7 @@ Datum ord_text(PG_FUNCTION_ARGS)
 }
 
 /*
- * Return the code for the leftmost character if that character 
+ * Return the code for the leftmost character if that character
  * is a multi-byte (sequence of one or more bytes) one
  */
 Datum ord_numeric(PG_FUNCTION_ARGS)
@@ -11737,7 +11737,7 @@ static text* SubstringIndexReally(text* textStr, text* textStrToSearch, int128 c
             result = text_substring(PointerGetDatum(textStr), position + 1, -1, true);
         }
     }
-    
+
     return result;
 }
 
@@ -11831,7 +11831,7 @@ Datum substring_index_numeric(PG_FUNCTION_ARGS)
         getTypeOutputInfo(valtype, &typOutput, &typIsVarlena);
         textStr = cstring_to_text(OidOutputFunctionCall(typOutput, dt));
     }
-    
+
     dt = PG_GETARG_DATUM(1);
     valtype = get_fn_expr_argtype(fcinfo->flinfo, 1);
     check_huge_toast_pointer(dt, valtype);
@@ -11892,7 +11892,7 @@ Datum substring_index_text(PG_FUNCTION_ARGS)
         getTypeOutputInfo(valtype, &typOutput, &typIsVarlena);
         textStr = cstring_to_text(OidOutputFunctionCall(typOutput, dt));
     }
-    
+
     dt = PG_GETARG_DATUM(1);
     valtype = get_fn_expr_argtype(fcinfo->flinfo, 1);
     check_huge_toast_pointer(dt, valtype);
@@ -11981,7 +11981,7 @@ Datum Varlena2Float8(PG_FUNCTION_ARGS)
     char* data = NULL;
     bool hasLenError = false;
     data = AnyElementGetCString(get_fn_expr_argtype(fcinfo->flinfo, 0), PG_GETARG_DATUM(0), &hasLenError);
-    
+
     bool hasError = false;
     char* endptr = NULL;
     double result = float8in_internal(data, &endptr, &hasError, FCINFO_GET_COERCION_CONTEXT(fcinfo));
@@ -12140,7 +12140,7 @@ extern "C" DLL_PUBLIC Datum uint8_xor_text(PG_FUNCTION_ARGS);
 Datum uint8_xor_text(PG_FUNCTION_ARGS)
 {
     uint64 arg1 = PG_GETARG_UINT64(0);
-    
+
     if (PG_ARGISNULL(1))
         PG_RETURN_UINT64(arg1);
 
@@ -12153,7 +12153,7 @@ Datum uint8_xor_text(PG_FUNCTION_ARGS)
 
     if (strlen(tmp) != 0)
         arg2_int = (int64) strtoll(tmp, &endptr, base);
-        
+
     pfree(tmp);
 
     PG_RETURN_UINT64(arg1 ^ arg2_int);
@@ -12354,7 +12354,7 @@ Datum instr_bit(PG_FUNCTION_ARGS)
 
     if (result < 0)
         PG_RETURN_INT32(0);
-    else 
+    else
         PG_RETURN_INT32(result + start);
 }
 
@@ -12386,7 +12386,7 @@ Datum instr_binary(PG_FUNCTION_ARGS)
 
     if (result < 0)
         PG_RETURN_INT32(0);
-    else 
+    else
         PG_RETURN_INT32(result + start);
 }
 
@@ -12484,7 +12484,7 @@ Datum blob_to_float8(PG_FUNCTION_ARGS)
     char* endptr = NULL;
     double result = float8in_internal(data, &endptr, &hasError, FCINFO_GET_COERCION_CONTEXT(fcinfo));
     pfree_ext(data);
-    
+
     PG_RETURN_FLOAT8(result);
 }
 
@@ -12580,8 +12580,8 @@ static bool is_identifier_char(char c) {
  * @brief Check if a character is a letter or underscore
  */
 static bool is_letter_or_underscore(char c) {
-    return (c >= 'a' && c <= 'z') || 
-           (c >= 'A' && c <= 'Z') || 
+    return (c >= 'a' && c <= 'z') ||
+           (c >= 'A' && c <= 'Z') ||
             c == '_';
 }
 
@@ -12623,7 +12623,7 @@ static void handle_relative_path(ParserContext *ctx) {
     ctx->in_axis_test = false;
 
     *ctx->q++ = *ctx->p++;  /* Copy first dot */
- 
+
     /* Handle '..' */
     if (*ctx->p == '.') {
         *ctx->q++ = *ctx->p++;  /* Copy second dot */
@@ -12918,7 +12918,7 @@ static void handle_incomplete_identifier(ParserContext *ctx) {
 /**
  * @brief Determine whether to convert identifier to lowercase
  */
-static bool should_convert_identifier(ParserContext *ctx, const char *identifier, 
+static bool should_convert_identifier(ParserContext *ctx, const char *identifier,
                                       const char *lowercase_keyword) {
     bool should_convert = true;  /* Default: need to convert to lowercase */
 
@@ -12965,7 +12965,7 @@ static bool should_convert_identifier(ParserContext *ctx, const char *identifier
 /**
  * @brief Special handling for operators inside square brackets
  */
-static const char *handle_operator_in_brackets(ParserContext *ctx, const char *identifier, 
+static const char *handle_operator_in_brackets(ParserContext *ctx, const char *identifier,
                                                const char *lowercase_keyword, char next_char) {
     /* Check if it's an operator */
     for (int i = 0; xpath_operators[i] != NULL; i++) {
@@ -12973,7 +12973,7 @@ static const char *handle_operator_in_brackets(ParserContext *ctx, const char *i
             /* Check if the operator is independent (has boundaries before and after) */
             bool boundary_before = check_boundary_before(ctx);
             bool boundary_after = check_boundary_after(next_char);
-            
+
             /* If operator is independent, convert; otherwise do not convert */
             if (boundary_before && boundary_after) {
                 return xpath_operators[i];
@@ -13020,7 +13020,7 @@ static bool check_boundary_after(char next_char) {
 /**
  * @brief Output identifier (convert or keep as-is)
  */
-static void output_identifier(ParserContext *ctx, const char *lowercase_keyword, 
+static void output_identifier(ParserContext *ctx, const char *lowercase_keyword,
                               bool should_convert) {
     if (should_convert && lowercase_keyword != NULL) {
         /* Write lowercase keyword */
@@ -13041,7 +13041,7 @@ static void output_identifier(ParserContext *ctx, const char *lowercase_keyword,
 
 /**
  * @brief Preprocess XPath expression to make it compatible with MySQL 8 behavior
- * 
+ *
  * This function will:
  * 1. Convert function names to lowercase (case-insensitive)
  * 2. Convert string arguments to lowercase (case-insensitive comparison)
@@ -13050,12 +13050,12 @@ static void output_identifier(ParserContext *ctx, const char *lowercase_keyword,
  * 5. Convert node types to lowercase (case-insensitive)
  * 6. Keep element names as-is (case-sensitive)
  * 7. Keep attribute names as-is (case-sensitive)
- * 
+ *
  * @param input Input XPath expression
  * @param output Output buffer (must be large enough)
  * @return void
  */
-void preprocess_xpath_for_mysql_compat(const char *input, char *output) 
+void preprocess_xpath_for_mysql_compat(const char *input, char *output)
 {
     /* Initialize parser context */
     ParserContext ctx;
@@ -13113,7 +13113,7 @@ void preprocess_xpath_for_mysql_compat(const char *input, char *output)
                 else {
                     handle_other_characters(&ctx);
                 }
-                break;  /* End STATE_NORMAL processing */           
+                break;  /* End STATE_NORMAL processing */
             case STATE_IN_IDENTIFIER:
                 handle_identifier_state(&ctx);
                 break;  /* End STATE_IN_IDENTIFIER processing */
@@ -13133,7 +13133,7 @@ void preprocess_xpath_for_mysql_compat(const char *input, char *output)
     *ctx.q = '\0';
 }
 
-static char* update_xml(const char* xml_target, const char* xpath_expr, char* new_xml) 
+static char* update_xml(const char* xml_target, const char* xpath_expr, char* new_xml)
 {
     xmlDocPtr doc = NULL;
     xmlXPathContextPtr xpath_ctx = NULL;
@@ -13147,11 +13147,11 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
         // Parse original XML
         doc = xmlParseMemory(xml_target, strlen(xml_target));
         if (!doc) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("Failed to parse XML")));
         }
-        
+
         // Create XPath context
         xpath_ctx = xmlXPathNewContext(doc);
         if (!xpath_ctx) {
@@ -13159,7 +13159,7 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("Failed to create XPath context")));
         }
-        
+
         // Execute XPath query
         xpath_result = xmlXPathEvalExpression((const xmlChar*)xpath_expr, xpath_ctx);
         if (!xpath_result) {
@@ -13167,7 +13167,7 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("Failed to evaluate XPath expression")));
         }
-        
+
         // Check if matching nodes are found
         if (!xpath_result->nodesetval || xpath_result->nodesetval->nodeNr == 0) {
             // Modified: Use palloc instead of strdup
@@ -13186,7 +13186,7 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
             		(errcode(ERRCODE_OUT_OF_MEMORY),
             		errmsg("Failed to create XML buffer")));
             }
-            
+
             if (node->type == XML_DOCUMENT_NODE) {
             	// Root node, return a copy of updated new_xml
             	// Return a palloc-allocated copy instead of directly returning new_xml
@@ -13263,7 +13263,7 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
         if (xpath_ctx) {
             xmlXPathFreeContext(xpath_ctx);
         }
-        if (doc) { 
+        if (doc) {
             xmlFreeDoc(doc);
         }
         // Re-throw exception
@@ -13280,7 +13280,7 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
     if (xpath_ctx) {
         xmlXPathFreeContext(xpath_ctx);
     }
-    if (doc) { 
+    if (doc) {
         xmlFreeDoc(doc);
     }
 
@@ -13288,18 +13288,18 @@ static char* update_xml(const char* xml_target, const char* xpath_expr, char* ne
 }
 
 // Recursively extract text content of nodes
-void extract_node_text(xmlNodePtr node, xmlBufferPtr buffer, int recursive) 
+void extract_node_text(xmlNodePtr node, xmlBufferPtr buffer, int recursive)
 {
     for (xmlNodePtr cur = node; cur; cur = cur->next) {
         if (cur->type == XML_TEXT_NODE && cur->line == 0) {
             // Extract text content and add to buffer
             if (buffer->use > 0) {
                 // Add space separator
-                xmlBufferAdd(buffer, (xmlChar*)" ", 1); 
+                xmlBufferAdd(buffer, (xmlChar*)" ", 1);
             }
             xmlBufferAdd(buffer, cur->content, strlen((char*)cur->content));
             // Already added flag
-            cur->line = 1; 
+            cur->line = 1;
         }
         // If recursive flag is true, continue to extract text content of child nodes
         if (recursive && cur->children) {
@@ -13309,13 +13309,13 @@ void extract_node_text(xmlNodePtr node, xmlBufferPtr buffer, int recursive)
 }
 
 // Mark current node and its children as processed
-void mark_node_and_children(xmlNodePtr node,char* parent) 
+void mark_node_and_children(xmlNodePtr node,char* parent)
 {
     for (xmlNodePtr cur = node; cur; cur = cur->next) {
         if (cur->type == XML_TEXT_NODE) {
             if(strcmp((char *)cur->parent->name,parent) != 0){
                 // Mark as processed
-                cur->line = 1; 
+                cur->line = 1;
             }else{
                 break;
             }
@@ -13326,7 +13326,7 @@ void mark_node_and_children(xmlNodePtr node,char* parent)
     }
 }
 
-static char* extract_value(const char* xml_fragment, char* s_xpath_expression) 
+static char* extract_value(const char* xml_fragment, char* s_xpath_expression)
 {
     xmlDocPtr doc;
     xmlXPathContextPtr xpathCtx;
@@ -13350,7 +13350,7 @@ static char* extract_value(const char* xml_fragment, char* s_xpath_expression)
     size_t expr_len = strlen(xpath_expression);
 
     // Check if it is a count function expression
-    if ( strncasecmp( xpath_expression , "count(" , 6 ) == 0 &&  xpath_expression[ expr_len - 1 ] == ')' ) 
+    if ( strncasecmp( xpath_expression , "count(" , 6 ) == 0 &&  xpath_expression[ expr_len - 1 ] == ')' )
     {
         is_count_function = 1;
         // Extract XPath expression inside parentheses
@@ -13409,13 +13409,13 @@ static char* extract_value(const char* xml_fragment, char* s_xpath_expression)
     } else {
         // Check query results
         if (xpathObj->type == XPATH_NODESET && xpathObj->nodesetval && xpathObj->nodesetval->nodeNr > 0) {
-            xmlNodeSetPtr nodes = xpathObj->nodesetval;			
+            xmlNodeSetPtr nodes = xpathObj->nodesetval;
             // Determine whether to recursively extract child nodes based on XPath
             int recursive = (
-                strstr(xpath_expression, "//*")                != NULL || 
-                strstr(xpath_expression, "descendant::*")      != NULL || 
-                strstr(xpath_expression, "descendant-or-self") != NULL || 
-                strstr(xpath_expression, "ancestor::*")        != NULL || 
+                strstr(xpath_expression, "//*")                != NULL ||
+                strstr(xpath_expression, "descendant::*")      != NULL ||
+                strstr(xpath_expression, "descendant-or-self") != NULL ||
+                strstr(xpath_expression, "ancestor::*")        != NULL ||
                 strstr(xpath_expression, "ancestor-or-self")   != NULL
             );
             // Determine whether to include the current node
@@ -13475,7 +13475,7 @@ static char* extract_value(const char* xml_fragment, char* s_xpath_expression)
 #ifdef DOLPHIN
 PG_FUNCTION_INFO_V1_PUBLIC(extractvalue);
 extern "C" DLL_PUBLIC Datum extractvalue(PG_FUNCTION_ARGS);
-Datum extractvalue(PG_FUNCTION_ARGS) 
+Datum extractvalue(PG_FUNCTION_ARGS)
 {
 #ifndef HAVE_LIBXML2
     ereport(ERROR,
@@ -13490,9 +13490,9 @@ Datum extractvalue(PG_FUNCTION_ARGS)
     char *xpath_str = text_to_cstring(xpath);
     if ( ( strlen ( xml_str ) > MAX_XMLARG_LEN ) || ( strlen ( xpath_str ) > MAX_XMLARG_LEN ) ) {
         ereport( ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),errmsg("Args is too long. The max length is 100M!") ) );
-    }    
+    }
     char* result = extract_value(xml_str, xpath_str);
-    
+
     if (result) {
         text *result_text = cstring_to_text(result);
         if (result) {
@@ -13507,7 +13507,7 @@ Datum extractvalue(PG_FUNCTION_ARGS)
 
 PG_FUNCTION_INFO_V1_PUBLIC(updatexml);
 extern "C" DLL_PUBLIC Datum updatexml(PG_FUNCTION_ARGS);
-Datum updatexml(PG_FUNCTION_ARGS) 
+Datum updatexml(PG_FUNCTION_ARGS)
 {
 #ifndef HAVE_LIBXML2
     ereport(ERROR,
@@ -13533,7 +13533,7 @@ Datum updatexml(PG_FUNCTION_ARGS)
         xpath = PG_GETARG_TEXT_P(1);
         xpath_str = text_to_cstring(xpath);
         if (strcmp(xpath_str, "") == 0) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("XPATH syntax error: ''")));
         }

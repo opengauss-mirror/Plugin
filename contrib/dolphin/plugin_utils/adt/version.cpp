@@ -52,7 +52,7 @@ Datum pgsql_version(PG_FUNCTION_ARGS)
 
 Datum opengauss_version(PG_FUNCTION_ARGS)
 {
-    PG_RETURN_TEXT_P(cstring_to_text(OPENGAUSS_VERSION_NUM_STR)); 
+    PG_RETURN_TEXT_P(cstring_to_text(OPENGAUSS_VERSION_NUM_STR));
 }
 
 Datum gs_deployment(PG_FUNCTION_ARGS)
@@ -65,4 +65,3 @@ Datum gs_deployment(PG_FUNCTION_ARGS)
     PG_RETURN_TEXT_P(cstring_to_text("OpenSourceCentralized"));
 #endif
 }
-

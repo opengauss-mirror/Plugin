@@ -300,7 +300,7 @@ SelectStmt *findCreateClass(RangeVar *classrel, int mode)
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for %u.", classoid)));
     }
     fullName = quote_qualified_identifier(classrel->schemaname, classrel->relname);
-    
+
     classForm = (Form_pg_class)GETSTRUCT(tuple);
     if (classForm->relkind == RELKIND_VIEW || classForm->relkind == RELKIND_MATVIEW) {
         n = makeShowCreateViewQuery(fullName, classrel->relname);

@@ -103,7 +103,7 @@ void SanityCheck()
         fprintf(stderr, _("%s: -d or -c must be specified\n"), pset.progname);
         exit(EXIT_FAILURE);
     }
-    
+
     if (g_assessmentSettings.dbname && g_assessmentSettings.database >= 0) {
         fprintf(stderr, _("%s: -d and -c cannot be used at the same time\n"), pset.progname);
         exit(EXIT_FAILURE);
@@ -406,7 +406,7 @@ void InitParam(char* argv[], int argc)
             case 'o':
                 g_assessmentSettings.outputFile = strdup(optarg);
                 break;
-            case 'p': 
+            case 'p':
                 if (atoi(optarg) <= 0) {
                     fprintf(stderr, _("%s: invalid port: %s\n"), pset.progname, optarg);
                     exit(EXIT_FAILURE);

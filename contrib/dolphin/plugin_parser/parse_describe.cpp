@@ -63,8 +63,8 @@ extern TypeName* SystemTypeName(char* name);
  *            pg_index
  *        WHERE
  *            c.oid = pg_index.indrelid
- *            AND a.attnum = any(pg_index.indkey) 
- *            order by indisprimary = 't' desc, indisunique = 't' desc 
+ *            AND a.attnum = any(pg_index.indkey)
+ *            order by indisprimary = 't' desc, indisunique = 't' desc
  *            LIMIT 1),
  *        (SELECT
  *            'MUL'
@@ -192,7 +192,7 @@ Node* plpsAddCond(Node* left, Node* right, int location)
 
 static Node* makeWhereTarget(char* schemaName, char* tableName)
 {
-    Node* cond1 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("n", "nspname"), 
+    Node* cond1 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("n", "nspname"),
                     schemaName ? plpsMakeStringConst(schemaName) : makeCurrentSchemaFunc(), -1);
     Node* cond2 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("c", "relname"), plpsMakeStringConst(tableName), -1);
     Node* cond3 = (Node*)makeSimpleA_Expr(AEXPR_OP, "=", plpsMakeColumnRef("n", "oid"), plpsMakeColumnRef("c", "relnamespace"), -1);
@@ -405,7 +405,7 @@ static Node* makeDefaultColumn(bool smallcase)
     } else {
     	rt->name = SHOW_DEFAULT_COL_S;
     }
-    
+
     rt->indirection = NIL;
     CaseWhen* identity = makeNode(CaseWhen);
     identity->expr = (Expr*)makeNullTest(IS_NOT_NULL,
@@ -485,7 +485,7 @@ static Node* makePrivilegeColumn(bool smallcase)
 static Node *makeCommentColumn(bool smallcase)
 {
     ResTarget *rt = NULL;
-    
+
     FuncCall *func = makeNode(FuncCall);
     func->funcname = list_make1(makeString("col_description"));
     func->args = list_make2(plpsMakeColumnRef(PG_CLASS_ALIAS, "oid"), plpsMakeColumnRef(PG_ATTRIBUTE_ALIAS, "attnum"));
@@ -496,7 +496,7 @@ static Node *makeCommentColumn(bool smallcase)
     func->location = PLPS_LOC_UNKNOWN;
     func->over = NULL;
     func->call_func = FALSE;
-    
+
     rt = makeNode(ResTarget);
     if (smallcase) {
     	rt->name = SHOW_COMMENT_COL_S;
@@ -507,7 +507,7 @@ static Node *makeCommentColumn(bool smallcase)
     rt->indirection = NIL;
     rt->val = (Node*)func;
     rt->location = -1;
-    
+
     return (Node*)rt;
 }
 
@@ -534,7 +534,7 @@ static Node *makeCollationColumn(bool smallcase)
                                                          plpsMakeIntConst(0), -1), -1);
 
     SelectStmt* stmt = plpsMakeSelectStmt(tl, fl, wc, NULL);
-    
+
     rt = makeNode(ResTarget);
     if (smallcase) {
     	rt->name = SHOW_COLLATION_COL_S;
@@ -543,9 +543,9 @@ static Node *makeCollationColumn(bool smallcase)
     }
 
     rt->indirection = NIL;
-    rt->val = makeCoalesce(makeSubLink((Node*)stmt), plpsMakeStringConst("NULL")); 
+    rt->val = makeCoalesce(makeSubLink((Node*)stmt), plpsMakeStringConst("NULL"));
     rt->location = -1;
-    
+
     return (Node*)rt;
 }
 
@@ -565,13 +565,13 @@ SelectStmt *makeShowColumnsDirectQuery(char *schemaname, char *tablename, bool f
     	tl = (List*)list_make1(plpsMakeNormalColumn(PG_ATTRIBUTE_ALIAS, "attname", SHOW_FIELDS_COL_S));
     } else {
     	tl = (List*)list_make1(plpsMakeNormalColumn(PG_ATTRIBUTE_ALIAS, "attname", SHOW_FIELDS_COL));
-    }	
-    
+    }
+
     tl = lappend(tl, makeTypeColumn(smallcase));
     if (fullmode) {
 	tl = lappend(tl, makeCollationColumn(smallcase));
     }
-	
+
     tl = lappend(tl, makeNullColumn(smallcase));
     tl = lappend(tl, makeKeyColumn(smallcase));
     tl = lappend(tl, makeDefaultColumn(smallcase));
@@ -691,7 +691,7 @@ SelectStmt *makeShowColumnsDirectQuery(char *schemaname, char *tablename, bool f
  * @param fullmode
  * @param isLikeExpr
  * @param likeWhereOpt
- * @return The parsed tree for 
+ * @return The parsed tree for
  *         'SHOW [FULL] {COLUMNS | FIELDS} {FROM | IN} tbl_name [{FROM | IN} db_name] [LIKE 'pattern' | WHERE expr]'.
  */
 SelectStmt* makeShowColumnsQuery(char *schemaname, char *tablename, char *optDbName,
@@ -711,14 +711,14 @@ SelectStmt* makeShowColumnsQuery(char *schemaname, char *tablename, char *optDbN
     RangeSubselect *rsubselect = makeNode(RangeSubselect);
     Alias *alias = makeNode(Alias);
     /* sub select choose use smallcase column name */
-    bool smallcase_beneath = TRUE; 
-    
+    bool smallcase_beneath = TRUE;
+
     alias->aliasname = pstrdup("__unnamed_subquery__");
     rsubselect->subquery = (Node*)makeShowColumnsDirectQuery(schemaname, tablename, fullmode,
 							     smallcase_beneath, isLikeExpr, likeWhereOpt);
     rsubselect->alias = alias;
 
-    // aliasname for representating to users  
+    // aliasname for representating to users
     List *tl = list_make1(plpsMakeNormalColumn(NULL, SHOW_FIELDS_COL_S, SHOW_FIELDS_COL));
     tl = lappend(tl, plpsMakeNormalColumn(NULL, SHOW_TYPE_COL_S, SHOW_TYPE_COL));
     if (fullmode) {
@@ -761,7 +761,7 @@ SelectStmt *checkTableExistence(RangeVar *classrel)
                         errmsg("View %s references invalid table(s), view(s) or column(s).", classrel->relname)));
         }
     }
- 
+
     (void)plps_check_schema_or_table_valid(nspname, classrel->relname, false, true);
 
     n = makeDescribeQuery(classrel->schemaname, classrel->relname);

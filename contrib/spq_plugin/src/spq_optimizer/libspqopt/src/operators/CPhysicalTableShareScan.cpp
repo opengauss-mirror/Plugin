@@ -64,7 +64,7 @@ CPhysicalTableShareScan::HashValue() const
     return ulHash;
 }
 
-    
+
 //---------------------------------------------------------------------------
 //    @function:
 //        CPhysicalTableShareScan::Matches
@@ -126,7 +126,7 @@ CPhysicalTableShareScan::OsPrint
     const
 {
     os << SzId() << " ";
-    
+
     // alias of table as referenced in the query
     m_pnameAlias->OsPrint(os);
 
@@ -134,11 +134,10 @@ CPhysicalTableShareScan::OsPrint
     os << " (";
     m_ptabdesc->Name().OsPrint(os);
     os << ")";
-    
+
     return os;
 }
 
 
 
 // EOF
-
