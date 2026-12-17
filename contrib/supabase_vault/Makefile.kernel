@@ -38,6 +38,8 @@ build-kernel/supabase_vault.control: supabase_vault.control.in
 build-kernel/supabase_vault--0.3.1.sql: sql/supabase_vault--0.3.0.sql sql/supabase_vault--0.3.0--0.3.1.sql
 	@$(MKDIR_P) $(dir $@)
 	cat $^ > $@
-install:
+install: install-extra
+.PHONY: install-extra
+install-extra: installdirs
 	$(INSTALL_DATA) LICENSE '$(DESTDIR)$(datadir)/extension/supabase_vault.LICENSE'
 	$(INSTALL_DATA) LICENSE.libsodium '$(DESTDIR)$(datadir)/extension/supabase_vault.libsodium.LICENSE'

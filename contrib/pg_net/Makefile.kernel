@@ -35,5 +35,7 @@ build-kernel/pg_net.control: pg_net.control.in
 build-kernel/pg_net--0.19.5.sql: sql/pg_net.sql
 	@$(MKDIR_P) $(dir $@)
 	cp $< $@
-install:
+install: install-extra
+.PHONY: install-extra
+install-extra: installdirs
 	$(INSTALL_DATA) LICENSE '$(DESTDIR)$(datadir)/extension/pg_net.LICENSE'
