@@ -1,0 +1,37 @@
+# Use definitions from the matching openGauss kernel build.
+PG_CONFIG ?= pg_config
+CURL_PREFIX ?= $(THIRD_BIN_PATH)/kernel/dependency/libcurl/comm
+CURL_LIBDIR ?= $(CURL_PREFIX)/lib
+OG_SOURCE ?= $(CODE_BASE)
+OG_BUILD := build-og
+OG_BUILD_DIR ?= $(OG_SOURCE)/tmp_build
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+OG_DEFINES_FILE ?= $(OG_BUILD_DIR)/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to matching kernel CXX_DEFINES)
+endif
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv -Wno-write-strings \
+ -DEXTVERSION=\"0.19.5\" -I$(CURL_PREFIX)/include $(OG_KERNEL_DEFINES) -I$(OG_SOURCE)/src/include -I$(OG_BUILD_DIR) -I$(OG_INCLUDEDIR)
+.PHONY: all install clean
+all: $(OG_BUILD)/pg_net.so pg_net.control sql/pg_net--0.19.5.sql
+pg_net.control: pg_net.control.in
+	sed "s/@EXTVERSION@/0.19.5/g" $< > $@
+sql/pg_net--0.19.5.sql: sql/pg_net.sql
+	cp $< $@
+$(OG_BUILD):
+	mkdir -p $@
+OBJS := $(patsubst src/%.c,$(OG_BUILD)/%.o,$(wildcard src/*.c))
+$(OG_BUILD)/%.o: src/%.c $(wildcard src/*.h) Makefile.opengauss $(OG_DEFINES_FILE) $(OG_BUILD_DIR)/pg_config.h | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/pg_net.so: $(OBJS)
+	$(CXX) $(LDFLAGS) -shared -o $@ $^ -L$(CURL_LIBDIR) -lcurl -lpthread
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/pg_net.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 pg_net.control sql/pg_net--*.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+	install -m 644 LICENSE $(DESTDIR)$(OG_SHAREDIR)/extension/pg_net.LICENSE
+clean:
+	rm -rf $(OG_BUILD)

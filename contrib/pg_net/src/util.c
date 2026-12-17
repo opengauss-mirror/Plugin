@@ -2,7 +2,9 @@
 #include "curl_prelude.h"
 #include "util.h"
 
+extern "C" Datum _urlencode_string(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(_urlencode_string);
+extern "C" Datum _encode_url_with_params_array(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(_encode_url_with_params_array);
 
 Datum _urlencode_string(PG_FUNCTION_ARGS) {
@@ -16,7 +18,9 @@ Datum _urlencode_string(PG_FUNCTION_ARGS) {
 
     pfree(str);
 
-    PG_RETURN_TEXT_P(cstring_to_text(urlencoded_str));
+    text *result = cstring_to_text(urlencoded_str);
+    curl_free(urlencoded_str);
+    PG_RETURN_TEXT_P(result);
 }
 
 Datum _encode_url_with_params_array(PG_FUNCTION_ARGS) {
@@ -36,8 +40,8 @@ Datum _encode_url_with_params_array(PG_FUNCTION_ARGS) {
     CURLU *h = curl_url();
     CURLUcode rc = curl_url_set(h, CURLUPART_URL, url, 0);
     if (rc != CURLUE_OK) {
-        // TODO: Use curl_url_strerror once released.
-        elog(ERROR, "%s", curl_easy_strerror((CURLcode)rc));
+        curl_url_cleanup(h);
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("Invalid URL (libcurl URL error %d)", (int) rc)));
     }
 
     iterator = array_create_iterator(params, 0, NULL);
@@ -62,6 +66,8 @@ Datum _encode_url_with_params_array(PG_FUNCTION_ARGS) {
     pfree(url);
     curl_url_cleanup(h);
 
-    PG_RETURN_TEXT_P(cstring_to_text(full_url));
+    text *result = cstring_to_text(full_url);
+    curl_free(full_url);
+    PG_RETURN_TEXT_P(result);
 }
 

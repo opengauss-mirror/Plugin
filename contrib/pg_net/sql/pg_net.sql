@@ -16,18 +16,9 @@ create unlogged table net.http_request_queue(
     headers jsonb,
     body bytea,
     timeout_milliseconds int not null
-);
+) WITH (storage_type=astore);
 
-create or replace function net.check_worker_is_up() returns void as $$
-begin
-  if not exists (select pid from pg_stat_activity where backend_type ilike '%pg_net%') then
-    raise exception using
-      message = 'the pg_net background worker is not up'
-    , detail  = 'the pg_net background worker is down due to an internal error and cannot process requests'
-    , hint    = 'make sure that you didn''t modify any of pg_net internal tables';
-  end if;
-end
-$$ language plpgsql;
+create or replace function net.check_worker_is_up() returns void language c NOT FENCED as 'MODULE_PATHNAME';
 comment on function net.check_worker_is_up() is 'raises an exception if the pg_net background worker is not up, otherwise it doesn''t return anything';
 
 -- Associates a response with a request
@@ -41,7 +32,7 @@ create unlogged table net._http_response(
     timed_out bool,
     error_msg text,
     created timestamptz not null default now()
-);
+) WITH (storage_type=astore);
 
 create index on net._http_response (created);
 
@@ -57,10 +48,11 @@ declare
     rec net._http_response;
 begin
     while rec is null loop
-        select *
-        into rec
-        from net._http_response
-        where id = request_id;
+        begin
+            select * into rec from net._http_response where id = request_id;
+        exception when no_data_found then
+            rec := null;
+        end;
 
         if rec is null then
             -- Wait 50 ms before checking again
@@ -78,33 +70,33 @@ $$;
 create or replace function net._urlencode_string(string varchar)
     -- url encoded string
     returns text
-    language 'c'
+    language 'c' NOT FENCED
     immutable
-as 'pg_net';
+as 'MODULE_PATHNAME';
 
 -- API: Private
 create or replace function net._encode_url_with_params_array(url text, params_array text[])
     -- url encoded string
     returns text
-    language 'c'
+    language 'c' NOT FENCED
     immutable
-as 'pg_net';
+as 'MODULE_PATHNAME';
 
 create or replace function net.worker_restart()
   returns bool
-  language 'c'
-as 'pg_net';
+  language 'c' NOT FENCED
+as 'MODULE_PATHNAME';
 
 create or replace function net.wait_until_running()
   returns void
-  language 'c'
-as 'pg_net';
+  language 'c' NOT FENCED
+as 'MODULE_PATHNAME';
 comment on function net.wait_until_running() is 'waits until the worker is running';
 
 create or replace function net.wake()
   returns void
-  language 'c'
-as 'pg_net';
+  language 'c' NOT FENCED
+as 'MODULE_PATHNAME';
 
 -- Interface to make an async request
 -- API: Public
@@ -172,14 +164,11 @@ declare
 begin
 
     -- Exctract the content_type from headers
-    select
-        header_value into content_type
-    from
-        jsonb_each_text(coalesce(headers, '{}'::jsonb)) r(header_name, header_value)
-    where
-        lower(header_name) = 'content-type'
-    limit
-        1;
+    select (select header_value
+            from jsonb_each_text(coalesce(headers, '{}'::jsonb)) r(header_name, header_value)
+            where lower(header_name) = 'content-type'
+            limit 1)
+    into content_type;
 
     -- If the user provided new headers and omitted the content type
     -- add it back in automatically
@@ -298,16 +287,19 @@ as $$
 declare
     rec net._http_response;
     req_exists boolean;
+    result net.http_response_result;
+    response net.http_response;
 begin
 
     if not async then
         perform net._await_response(request_id);
     end if;
 
-    select *
-    into rec
-    from net._http_response
-    where id = request_id;
+    begin
+        select * into rec from net._http_response where id = request_id;
+    exception when no_data_found then
+        rec := null;
+    end;
 
     if rec is null or rec.error_msg is not null then
         -- The request is either still processing or the request_id provided does not exist
@@ -315,24 +307,18 @@ begin
         -- TODO: request in progress is indistinguishable from request that doesn't exist
 
         -- No request matching request_id found
-        return (
-            'ERROR',
-            coalesce(rec.error_msg, 'request matching request_id not found'),
-            null
-        )::net.http_response_result;
-
+        result.status := 'ERROR';
+        result.message := coalesce(rec.error_msg, 'request matching request_id not found');
+        result.response := null;
+        return result;
     end if;
-
-    -- Return a valid, populated http_response_result
-    return (
-        'SUCCESS',
-        'ok',
-        (
-            rec.status_code,
-            rec.headers,
-            rec.content
-        )::net.http_response
-    )::net.http_response_result;
+    response.status_code := rec.status_code;
+    response.headers := rec.headers;
+    response.body := rec.content;
+    result.status := 'SUCCESS';
+    result.message := 'ok';
+    result.response := response;
+    return result;
 end;
 $$;
 
@@ -346,9 +332,12 @@ create or replace function net.http_collect_response(
     returns net.http_response_result
     language plpgsql
 as $$
+declare
+  result net.http_response_result;
 begin
   raise notice 'The net.http_collect_response function is deprecated.';
-  select net._http_collect_response(request_id, async);
+  select * into result from net._http_collect_response(request_id, async);
+  return result;
 end;
 $$;
 

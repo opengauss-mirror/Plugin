@@ -29,17 +29,17 @@ CREATE TYPE http_request AS (
 CREATE FUNCTION http_set_curlopt (curlopt VARCHAR, value VARCHAR)
     RETURNS boolean
     AS 'MODULE_PATHNAME', 'http_set_curlopt'
-    LANGUAGE 'c';
+    LANGUAGE 'c' NOT FENCED;
 
 CREATE FUNCTION http_reset_curlopt ()
     RETURNS boolean
     AS 'MODULE_PATHNAME', 'http_reset_curlopt'
-    LANGUAGE 'c';
+    LANGUAGE 'c' NOT FENCED;
 
 CREATE FUNCTION http_list_curlopt ()
     RETURNS TABLE(curlopt text, value text)
     AS 'MODULE_PATHNAME', 'http_list_curlopt'
-    LANGUAGE 'c';
+    LANGUAGE 'c' NOT FENCED;
 
 CREATE FUNCTION http_header (field VARCHAR, value VARCHAR)
     RETURNS http_header
@@ -49,7 +49,7 @@ CREATE FUNCTION http_header (field VARCHAR, value VARCHAR)
 CREATE FUNCTION http(request @extschema@.http_request)
     RETURNS http_response
     AS 'MODULE_PATHNAME', 'http_request'
-    LANGUAGE 'c';
+    LANGUAGE 'c' NOT FENCED;
 
 CREATE FUNCTION http_get(uri VARCHAR)
     RETURNS http_response
@@ -89,19 +89,19 @@ CREATE FUNCTION http_head(uri VARCHAR)
 CREATE FUNCTION urlencode(string VARCHAR)
     RETURNS TEXT
     AS 'MODULE_PATHNAME'
-    LANGUAGE 'c'
+    LANGUAGE 'c' NOT FENCED
     IMMUTABLE STRICT;
 
 CREATE FUNCTION urlencode(string BYTEA)
     RETURNS TEXT
     AS 'MODULE_PATHNAME'
-    LANGUAGE 'c'
+    LANGUAGE 'c' NOT FENCED
     IMMUTABLE STRICT;
 
 CREATE FUNCTION urlencode(data JSONB)
     RETURNS TEXT
     AS 'MODULE_PATHNAME', 'urlencode_jsonb'
-    LANGUAGE 'c'
+    LANGUAGE 'c' NOT FENCED
     IMMUTABLE STRICT;
 
 CREATE FUNCTION http_get(uri VARCHAR, data JSONB)
@@ -121,11 +121,11 @@ CREATE FUNCTION http_post(uri VARCHAR, data JSONB)
 CREATE FUNCTION text_to_bytea(data TEXT)
     RETURNS BYTEA
     AS 'MODULE_PATHNAME', 'text_to_bytea'
-    LANGUAGE 'c'
+    LANGUAGE 'c' NOT FENCED
     IMMUTABLE STRICT;
 
 CREATE FUNCTION bytea_to_text(data BYTEA)
     RETURNS TEXT
     AS 'MODULE_PATHNAME', 'bytea_to_text'
-    LANGUAGE 'c'
+    LANGUAGE 'c' NOT FENCED
     IMMUTABLE STRICT;

@@ -11,10 +11,8 @@
 #include "core.h"
 #include "event.h"
 
-#define MIN_LIBCURL_VERSION_NUM 0x075300 // This is the 7.83.0 version in hex as defined in curl/curlver.h
-#define REQUIRED_LIBCURL_ERR_MSG "libcurl >= 7.83.0 is required, we use the curl_easy_nextheader() function added in this version"
-_Static_assert(LIBCURL_VERSION_NUM, REQUIRED_LIBCURL_ERR_MSG); // test for older libcurl versions that don't even have LIBCURL_VERSION_NUM defined (e.g. libcurl 6.5).
-_Static_assert(LIBCURL_VERSION_NUM >= MIN_LIBCURL_VERSION_NUM, REQUIRED_LIBCURL_ERR_MSG);
+/* Reuse the libcurl supplied by openGauss's third-party dependencies. */
+static_assert(LIBCURL_VERSION_NUM >= 0x074e00, "libcurl >= 7.78.0 is required");
 
 PG_MODULE_MAGIC;
 
@@ -28,31 +26,34 @@ static WorkerState *worker_state = NULL;
 static const int                curl_handle_event_timeout_ms = 1000;
 static const int                net_worker_restart_time_sec = 1;
 static const long               no_timeout = -1L;
-static bool                     wake_commit_cb_active = false;
-static bool                     worker_should_restart = false;
+static THR_LOCAL bool                     wake_commit_cb_active = false;
+static THR_LOCAL bool                     worker_should_restart = false;
 static const size_t             total_extension_tables = 2;
 
-static char*                    guc_ttl;
-static int                      guc_batch_size;
-static char*                    guc_database_name;
-static char*                    guc_username;
-static MemoryContext            CurlMemContext = NULL;
+static THR_LOCAL char*                    guc_ttl;
+static THR_LOCAL int                      guc_batch_size;
+static THR_LOCAL char*                    guc_database_name;
+static THR_LOCAL char*                    guc_username;
+static THR_LOCAL MemoryContext            CurlMemContext = NULL;
 
 #if PG15_GTE
 static shmem_request_hook_type  prev_shmem_request_hook = NULL;
 #endif
 
 static shmem_startup_hook_type  prev_shmem_startup_hook = NULL;
-static volatile sig_atomic_t    got_sighup = false;
+static THR_LOCAL volatile sig_atomic_t    got_sighup = false;
 
-void _PG_init(void);
+extern "C" void _PG_init(void);
 
-#if PG_VERSION_NUM >= 180000
-  PGDLLEXPORT pg_noreturn void pg_net_worker(Datum main_arg);
-#else
-  PGDLLEXPORT void pg_net_worker(Datum main_arg) pg_attribute_noreturn();
-#endif
+extern "C" Datum check_worker_is_up(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(check_worker_is_up);
+Datum check_worker_is_up(PG_FUNCTION_ARGS) {
+  if (pg_atomic_read_u32(&worker_state->status) != WS_RUNNING || !worker_state->shared_latch)
+    ereport(ERROR, (errmsg("the pg_net background worker is not up")));
+  PG_RETURN_VOID();
+}
 
+extern "C" Datum worker_restart(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(worker_restart);
 Datum worker_restart(__attribute__ ((unused)) PG_FUNCTION_ARGS) {
   bool result = DatumGetBool(DirectFunctionCall1(pg_reload_conf, (Datum) NULL)); // reload the config
@@ -67,13 +68,13 @@ static void wait_until_state(WorkerState *ws, WorkerStatus expected_status){
   if (pg_atomic_read_u32(&ws->status) == expected_status) // fast return without sleeping, in case condition is fulfilled
     return;
 
-  ConditionVariablePrepareToSleep(&ws->cv);
   while (pg_atomic_read_u32(&ws->status) != expected_status) {
-    ConditionVariableSleep(&ws->cv, PG_WAIT_EXTENSION);
+    CHECK_FOR_INTERRUPTS();
+    pg_usleep(10000);
   }
-  ConditionVariableCancelSleep();
 }
 
+extern "C" Datum wait_until_running(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(wait_until_running);
 Datum wait_until_running(__attribute__ ((unused)) PG_FUNCTION_ARGS){
   wait_until_state(worker_state, WS_RUNNING);
@@ -113,10 +114,12 @@ static void wake_at_commit(XactEvent event, __attribute__ ((unused)) void *arg){
   }
 }
 
+extern "C" Datum wake(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(wake);
 Datum wake(__attribute__ ((unused)) PG_FUNCTION_ARGS) {
   if (!wake_commit_cb_active) { // register only one callback per transaction
-    RegisterXactCallback(wake_at_commit, NULL);
+    static THR_LOCAL bool registered = false;
+    if (!registered) { RegisterXactCallback(wake_at_commit, NULL); registered = true; }
     wake_commit_cb_active = true;
   }
 
@@ -157,13 +160,19 @@ handle_sigusr1(SIGNAL_ARGS)
   if(worker_state->shared_latch)
     SetLatch(worker_state->shared_latch);
   errno = save_errno;
-  procsignal_sigusr1_handler(postgres_signal_arg);
+  latch_sigusr1_handler();
+}
+
+void NetProcessSignals(void) {
+  if (got_sighup) { got_sighup = false; ProcessConfigFile(PGC_SIGHUP); }
+  if (pg_atomic_read_u32(&worker_state->got_restart)) worker_should_restart = true;
+  CHECK_FOR_INTERRUPTS();
 }
 
 static void publish_state(WorkerStatus s) {
   pg_atomic_write_u32(&worker_state->status, (uint32)s);
   pg_write_barrier();
-  ConditionVariableBroadcast(&worker_state->cv);
+
 }
 
 static void
@@ -173,10 +182,14 @@ net_on_exit(__attribute__ ((unused)) int code, __attribute__ ((unused)) Datum ar
 
   worker_state->shared_latch = NULL;
 
+  pg_atomic_write_u32(&worker_state->status, WS_EXITED);
+  if (worker_state->curl_mhandle) {
+    cleanup_curl_requests(worker_state);
+    curl_multi_cleanup(worker_state->curl_mhandle);
+    worker_state->curl_mhandle = NULL;
+  }
   ev_monitor_close(worker_state);
-
-  curl_multi_cleanup(worker_state->curl_mhandle);
-  curl_global_cleanup();
+  /* Process-wide libcurl state remains available to backend threads. */
 }
 
 // wait according to the wait type while ensuring interrupts are processed while waiting
@@ -207,7 +220,7 @@ static void wait_while_processing_interrupts(WorkerWait ww, bool *should_restart
   }
 }
 
-static bool is_extension_locked(Oid ext_table_oids[static total_extension_tables]){
+static bool is_extension_locked(Oid *ext_table_oids){
   Oid net_oid = get_namespace_oid("net", true);
 
   if(!OidIsValid(net_oid)){
@@ -217,7 +230,10 @@ static bool is_extension_locked(Oid ext_table_oids[static total_extension_tables
   Oid queue_oid = get_relname_relid("http_request_queue", net_oid);
   Oid resp_oid = get_relname_relid("_http_response", net_oid);
 
-  bool is_locked = ConditionalLockRelationOid(queue_oid, AccessShareLock) && ConditionalLockRelationOid(resp_oid, AccessShareLock);
+  if (!OidIsValid(queue_oid) || !OidIsValid(resp_oid)) return false;
+  if (!ConditionalLockRelationOid(queue_oid, AccessShareLock)) return false;
+  bool is_locked = ConditionalLockRelationOid(resp_oid, AccessShareLock);
+  if (!is_locked) UnlockRelationOid(queue_oid, AccessShareLock);
 
   if (is_locked) {
     ext_table_oids[0] = queue_oid;
@@ -227,38 +243,41 @@ static bool is_extension_locked(Oid ext_table_oids[static total_extension_tables
   return is_locked;
 }
 
-static void unlock_extension(Oid ext_table_oids[static total_extension_tables]){
+static void unlock_extension(Oid *ext_table_oids){
   UnlockRelationOid(ext_table_oids[0], AccessShareLock);
   UnlockRelationOid(ext_table_oids[1], AccessShareLock);
 }
 
-void pg_net_worker(__attribute__ ((unused)) Datum main_arg) {
+void NetWorkerMain(void) {
+  worker_should_restart = false;
+  pg_atomic_write_u32(&worker_state->got_restart, 0);
   worker_state->shared_latch = &MyProc->procLatch;
   on_proc_exit(net_on_exit, 0);
 
-  BackgroundWorkerUnblockSignals();
+
   pqsignal(SIGTERM, handle_sigterm);
   pqsignal(SIGHUP, handle_sighup);
   pqsignal(SIGUSR1, handle_sigusr1);
 
-  BackgroundWorkerInitializeConnection(guc_database_name, guc_username, 0);
+  /* Native individual worker has already connected to its configured database. */
   pgstat_report_appname("pg_net " EXTVERSION); // set appname for pg_stat_activity
 
   elog(INFO, "pg_net worker started with a config of: pg_net.ttl=%s, pg_net.batch_size=%d, pg_net.username=%s, pg_net.database_name=%s", guc_ttl, guc_batch_size, guc_username, guc_database_name);
 
-  int curl_ret = curl_global_init(CURL_GLOBAL_ALL);
+  NetCurlInit();
+  CURLcode curl_ret = CURLE_OK;
   if(curl_ret != CURLE_OK)
-    ereport(ERROR, errmsg("curl_global_init() returned %s\n", curl_easy_strerror(curl_ret)));
+    ereport(ERROR, (errmsg("curl_global_init() returned %s\n", curl_easy_strerror(curl_ret))));
 
   worker_state->epfd = event_monitor();
 
   if (worker_state->epfd < 0) {
-    ereport(ERROR, errmsg("Failed to create event monitor file descriptor"));
+    ereport(ERROR, (errmsg("Failed to create event monitor file descriptor")));
   }
 
   worker_state->curl_mhandle = curl_multi_init();
   if(!worker_state->curl_mhandle)
-    ereport(ERROR, errmsg("curl_multi_init()"));
+    ereport(ERROR, (errmsg("curl_multi_init()")));
 
   set_curl_mhandle(worker_state);
 
@@ -292,11 +311,11 @@ void pg_net_worker(__attribute__ ((unused)) Datum main_arg) {
 
       expired_responses = delete_expired_responses(guc_ttl, guc_batch_size);
 
-      elog(DEBUG1, "Deleted "UINT64_FORMAT" expired rows", expired_responses);
+      elog(DEBUG1, "Deleted " UINT64_FORMAT " expired rows", expired_responses);
 
       requests_consumed = consume_request_queue(worker_state->curl_mhandle, guc_batch_size, CurlMemContext);
 
-      elog(DEBUG1, "Consumed "UINT64_FORMAT" request rows", requests_consumed);
+      elog(DEBUG1, "Consumed " UINT64_FORMAT " request rows", requests_consumed);
 
       if(requests_consumed > 0){
         int running_handles = 0;
@@ -304,6 +323,8 @@ void pg_net_worker(__attribute__ ((unused)) Datum main_arg) {
         event events[maxevents];
 
         do {
+          NetProcessSignals();
+          if (worker_should_restart) break;
           int nfds = wait_event(worker_state->epfd, events, maxevents, curl_handle_event_timeout_ms);
           if (nfds < 0) {
             int save_errno = errno;
@@ -312,7 +333,7 @@ void pg_net_worker(__attribute__ ((unused)) Datum main_arg) {
               continue;
             }
             else {
-              ereport(ERROR, errmsg("wait_event() failed: %s", strerror(save_errno)));
+              ereport(ERROR, (errmsg("wait_event() failed: %s", strerror(save_errno))));
               break;
             }
           }
@@ -345,7 +366,8 @@ void pg_net_worker(__attribute__ ((unused)) Datum main_arg) {
       unlock_extension(ext_table_oids);
 
       PopActiveSnapshot();
-      CommitTransactionCommand();
+      if (worker_should_restart) AbortCurrentTransaction();
+      else CommitTransactionCommand();
 
       MemoryContextReset(CurlMemContext);
 
@@ -362,72 +384,26 @@ void pg_net_worker(__attribute__ ((unused)) Datum main_arg) {
   proc_exit(EXIT_FAILURE);
 }
 
-static Size net_memsize(void) {
-  return MAXALIGN(sizeof(WorkerState));
-}
-
-#if PG15_GTE
-static void net_shmem_request(void) {
-  if (prev_shmem_request_hook)
-    prev_shmem_request_hook();
-
-  RequestAddinShmemSpace(net_memsize());
-}
-#endif
-
-static void net_shmem_startup(void) {
-  if (prev_shmem_startup_hook)
-    prev_shmem_startup_hook();
-
-  bool found;
-
-  LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
-
-  worker_state = ShmemInitStruct("pg_net worker state", sizeof(WorkerState), &found);
-
-  if (!found) {
-    pg_atomic_init_u32(&worker_state->got_restart, 0);
-    pg_atomic_init_u32(&worker_state->status, WS_NOT_YET);
-    pg_atomic_init_u32(&worker_state->should_wake, 1);
-    worker_state->shared_latch = NULL;
-
-    ConditionVariableInit(&worker_state->cv);
-    worker_state->epfd = 0;
-    worker_state->curl_mhandle = NULL;
-  }
-
-  LWLockRelease(AddinShmemInitLock);
-}
-
 void _PG_init(void) {
-  if (IsBinaryUpgrade) {
+  static THR_LOCAL bool initialized = false;
+  if (initialized) return;
+  if (u_sess->proc_cxt.IsBinaryUpgrade) {
       return;
   }
 
   if (!process_shared_preload_libraries_in_progress) {
-      ereport(ERROR, errmsg("pg_net is not in shared_preload_libraries"),
+      ereport(ERROR, (errmsg("pg_net is not in shared_preload_libraries"),
               errhint("Add pg_net to the shared_preload_libraries "
-                      "configuration variable in postgresql.conf."));
+                      "configuration variable in postgresql.conf.")));
   }
 
-  RegisterBackgroundWorker(&(BackgroundWorker){
-    .bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION,
-    .bgw_start_time = BgWorkerStart_RecoveryFinished,
-    .bgw_library_name = "pg_net",
-    .bgw_function_name = "pg_net_worker",
-    .bgw_name = "pg_net " EXTVERSION " worker",
-    .bgw_restart_time = net_worker_restart_time_sec,
-  });
-
-#if PG15_GTE
-  prev_shmem_request_hook = shmem_request_hook;
-  shmem_request_hook = net_shmem_request;
-#else
-  RequestAddinShmemSpace(net_memsize());
-#endif
-
-  prev_shmem_startup_hook = shmem_startup_hook;
-  shmem_startup_hook = net_shmem_startup;
+  /* This shared state is allocated once in postmaster and used by its threads. */
+  if (!IsUnderPostmaster && worker_state == NULL) {
+    worker_state = (WorkerState *)MemoryContextAllocZero(
+        INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_STORAGE), sizeof(WorkerState));
+    pg_atomic_write_u32(&worker_state->status, WS_NOT_YET);
+    pg_atomic_write_u32(&worker_state->should_wake, 1);
+  }
 
   CurlMemContext = AllocSetContextCreate(TopMemoryContext,
                        "pg_net curl context",
@@ -457,7 +433,7 @@ void _PG_init(void) {
                 NULL,
                 &guc_database_name,
                 "postgres",
-                PGC_SU_BACKEND, 0,
+                PGC_POSTMASTER, GUC_SUPERUSER_ONLY,
                 NULL, NULL, NULL);
 
   DefineCustomStringVariable("pg_net.username",
@@ -465,6 +441,8 @@ void _PG_init(void) {
                 NULL,
                 &guc_username,
                 NULL,
-                PGC_SU_BACKEND, 0,
+                PGC_POSTMASTER, GUC_SUPERUSER_ONLY,
                 NULL, NULL, NULL);
+  NetRegisterWorker(guc_database_name, guc_username);
+  initialized = true;
 }
