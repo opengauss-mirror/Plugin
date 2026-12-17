@@ -14,8 +14,12 @@ create or replace function index_advisor(
     as $$
 declare
     n_args int;
-    prepared_statement_name text = 'index_advisor_working_statement';
-    hypopg_schema_name text = (select extnamespace::regnamespace::text from pg_extension where extname = 'hypopg');
+    prepared_statement_name text = 'index_advisor_' || pg_backend_pid() || '_' || substr(md5(random()::text), 1, 16);
+    prepared_created boolean = false;
+    saved_plan_cache_mode text = current_setting('plan_cache_mode');
+    original_indexes oid[];
+    cleanup_id oid;
+    hypopg_schema_name text = (select n.nspname from pg_catalog.pg_extension e join pg_catalog.pg_namespace n on n.oid=e.extnamespace where e.extname = 'hypopg');
     explain_plan_statement text;
     error_message text;
     rec record;
@@ -24,30 +28,21 @@ declare
     statements text[] = '{}';
 begin
 
-    -- Remove comment lines (its common that they contain semicolons)
-    query := trim(
-        regexp_replace(
-            regexp_replace(
-                regexp_replace(query,'\/\*.+\*\/', '', 'g'),
-            '--[^\r\n]*', ' ', 'g'),
-        '\s+', ' ', 'g')
-    );
-
-    -- Remove trailing semicolon
-    query := regexp_replace(query, ';\s*$', '');
-
+    -- Preserve caller-owned hypothetical indexes and prepared statements.
+    execute format('select coalesce(array_agg(indexrelid), array[]::oid[]) from %I.hypopg()', hypopg_schema_name)
+        into original_indexes;
     begin
-        -- Disallow multiple statements
-        if query ilike '%;%' then
-            raise exception 'Query must not contain a semicolon';
-        end if;
+        -- Use the database parser: semicolons in comments/strings are legal.
+        execute format('select %I.hypopg_check_query($1)', hypopg_schema_name)
+            into query using query;
 
         -- Hack to support PostgREST because the prepared statement for args incorrectly defaults to text
         query := replace(query, 'WITH pgrst_payload AS (SELECT $1 AS json_data)', 'WITH pgrst_payload AS (SELECT $1::json AS json_data)');
 
         -- Create a prepared statement for the given query
-        deallocate all;
+
         execute format('prepare %I as %s', prepared_statement_name, query);
+        prepared_created := true;
 
         -- Detect how many arguments are present in the prepared statement
         n_args = (
@@ -63,7 +58,7 @@ begin
 
         -- Create a SQL statement that can be executed to collect the explain plan
         explain_plan_statement = format(
-            'set local plan_cache_mode = force_generic_plan; explain (format json) execute %I%s',
+            'explain (format json) execute %I%s',
             --'explain (format json) execute %I%s',
             prepared_statement_name,
             case
@@ -73,6 +68,8 @@ begin
                 )
             end
         );
+
+        perform set_config('plan_cache_mode', 'force_generic_plan', true);
 
         -- Store the query plan before any new indexes
         execute explain_plan_statement into plan_initial;
@@ -88,18 +85,17 @@ begin
                     deptype = 'e'
             )
             select
-                pc.relnamespace::regnamespace::text as schema_name,
+                pn.nspname as schema_name,
                 pc.relname as table_name,
                 pa.attname as column_name,
                 format(
-                    'select %I.hypopg_create_index($i$create index on %I.%I(%I)$i$)',
+                    'select %I.hypopg_create_index(%L)',
                     hypopg_schema_name,
-                    pc.relnamespace::regnamespace::text,
-                    pc.relname,
-                    pa.attname
+                    format('create index on %I.%I(%I)', pn.nspname, pc.relname, pa.attname)
                 ) hypopg_statement
             from
                 pg_catalog.pg_class pc
+                join pg_catalog.pg_namespace pn on pn.oid = pc.relnamespace
                 join pg_catalog.pg_attribute pa
                     on pc.oid = pa.attrelid
                 left join extension_regclass er
@@ -110,11 +106,16 @@ begin
                     and pi.indexprs is null -- ignore expression indexes
                     and pi.indpred is null -- ignore partial indexes
             where
-                pc.relnamespace::regnamespace::text not in ( -- ignore schema list
+                pn.nspname not in ( -- ignore schema list
                     'pg_catalog', 'pg_toast', 'information_schema'
                 )
                 and er.oid is null -- ignore entities owned by extensions
-                and pc.relkind in ('r', 'm') -- regular tables, and materialized views
+                and pc.parttype = 'n'
+                and (pc.relbucket is null or pc.relbucket < 0)
+                and coalesce(array_to_string(pc.reloptions, ','), '') !~* '(storage_type=ustore|orientation=column|orientation=timeseries)'
+                and has_table_privilege(pc.oid, 'SELECT')
+                and pn.nspname not like 'pg_%'
+                and pc.relkind in ('r') -- ordinary Astore tables
                 and pc.relpersistence = 'p' -- permanent tables (not unlogged or temporary)
                 and pa.attnum > 0
                 and not pa.attisdropped
@@ -136,7 +137,9 @@ begin
         -- Create a prepared statement for the given query
         -- The original prepared statement MUST be dropped because its plan is cached
         execute format('deallocate %I', prepared_statement_name);
+        prepared_created := false;
         execute format('prepare %I as %s', prepared_statement_name, query);
+        prepared_created := true;
 
         -- Store the query plan after new indexes
         execute explain_plan_statement into plan_final;
@@ -146,21 +149,29 @@ begin
         -- Idenfity referenced indexes in new plan
         execute format(
             'select
-                coalesce(array_agg(hypopg_get_indexdef(indexrelid) order by indrelid, indkey::text), $i${}$i$::text[])
+                coalesce(array_agg(%I.hypopg_get_indexdef(indexrelid) order by indrelid, indkey::text), $i${}$i$::text[])
             from
                 %I.hypopg()
             where
-                %s ilike ($i$%%$i$ || indexname || $i$%%$i$)
+                position(indexname in %L) > 0 and not (indexrelid = any(%L::oid[]))
             ',
             hypopg_schema_name,
-            quote_literal(plan_final)::text
+            hypopg_schema_name,
+            plan_final::text,
+            original_indexes::text
         ) into statements;
 
-        -- Reset all hypothetical indexes
-        perform hypopg_reset();
+        -- Remove only hypothetical indexes created by this invocation
+        for cleanup_id in execute format('select indexrelid from %I.hypopg() where not(indexrelid = any($1))', hypopg_schema_name) using original_indexes
+        loop
+            execute format('select %I.hypopg_drop_index($1)', hypopg_schema_name) using cleanup_id;
+        end loop;
 
-        -- Reset prepared statements
-        deallocate all;
+        -- Release only this invocation's prepared statement and GUC change.
+        execute format('deallocate %I', prepared_statement_name);
+        prepared_created := false;
+        perform set_config('plan_cache_mode', saved_plan_cache_mode, true);
+
 
         return query values (
             (plan_initial -> 0 -> 'Plan' -> 'Startup Cost'),
@@ -174,6 +185,15 @@ begin
 
     exception when others then
         get stacked diagnostics error_message = MESSAGE_TEXT;
+        -- HypoPG state and PREPARE survive transaction rollback: clean them here.
+        for cleanup_id in execute format('select indexrelid from %I.hypopg() where not(indexrelid = any($1))', hypopg_schema_name) using original_indexes
+        loop
+            execute format('select %I.hypopg_drop_index($1)', hypopg_schema_name) using cleanup_id;
+        end loop;
+        if prepared_created then
+            execute format('deallocate %I', prepared_statement_name);
+        end if;
+        perform set_config('plan_cache_mode', saved_plan_cache_mode, true);
 
         return query values (
             null::jsonb,

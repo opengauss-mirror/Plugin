@@ -34,6 +34,9 @@
 #include "utils/builtins.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
+#ifdef HYPOPG_OPENGAUSS
+#include "include/og_compat.h"
+#endif
 #include "include/hypopg.h"
 
 /* Copied from src/backend/optimizer/util/plancat.c, not exported.
@@ -68,14 +71,14 @@ build_index_tlist(PlannerInfo *root, IndexOptInfo *index,
 			if (indexkey < 0)
 				att_tup = SystemAttributeDefinition(indexkey
 #if PG_VERSION_NUM < 120000
-										   , heapRelation->rd_rel->relhasoids
+										   , heapRelation->rd_rel->relhasoids, false, false
 #endif
 										   );
 			else
 #if PG_VERSION_NUM >= 110000
 				att_tup = TupleDescAttr(heapRelation->rd_att, indexkey - 1);
 #else
-				att_tup = heapRelation->rd_att->attrs[indexkey - 1];
+				att_tup = &heapRelation->rd_att->attrs[indexkey - 1];
 #endif
 
 			indexvar = (Expr *) makeVar(varno,

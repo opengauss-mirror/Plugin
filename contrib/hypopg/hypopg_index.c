@@ -60,7 +60,7 @@
 #if PG_VERSION_NUM >= 120000
 #include "port/pg_bitutils.h"
 #endif
-#include "storage/bufmgr.h"
+#include "storage/buf/bufmgr.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -69,6 +69,9 @@
 #endif
 #include "utils/syscache.h"
 
+#ifdef HYPOPG_OPENGAUSS
+#include "include/og_compat.h"
+#endif
 #include "include/hypopg.h"
 #include "include/hypopg_index.h"
 
@@ -79,18 +82,18 @@ static Oid	BLOOM_AM_OID = InvalidOid;
 
 /*--- Variables exported ---*/
 
-explain_get_index_name_hook_type prev_explain_get_index_name_hook;
-List	   *hypoIndexes;
-List	   *hypoHiddenIndexes;
+THR_LOCAL explain_get_index_name_hook_type prev_explain_get_index_name_hook;
+
+
 
 /*--- Functions --- */
 
 PG_FUNCTION_INFO_V1(hypopg);
-PG_FUNCTION_INFO_V1(hypopg_create_index);
-PG_FUNCTION_INFO_V1(hypopg_drop_index);
+PG_FUNCTION_INFO_V1(og_hypopg_create_index);
+PG_FUNCTION_INFO_V1(og_hypopg_drop_index);
 PG_FUNCTION_INFO_V1(hypopg_relation_size);
 PG_FUNCTION_INFO_V1(hypopg_get_indexdef);
-PG_FUNCTION_INFO_V1(hypopg_reset_index);
+PG_FUNCTION_INFO_V1(og_hypopg_reset_index);
 PG_FUNCTION_INFO_V1(hypopg_hide_index);
 PG_FUNCTION_INFO_V1(hypopg_unhide_index);
 PG_FUNCTION_INFO_V1(hypopg_unhide_all_indexes);
@@ -157,7 +160,7 @@ hypo_newIndex(Oid relid, char *accessMethod, int nkeycolumns, int ninccolumns,
 
 	oldcontext = MemoryContextSwitchTo(HypoMemoryContext);
 
-	entry = palloc0(sizeof(hypoIndex));
+	entry = (hypoIndex *) palloc0(sizeof(hypoIndex));
 
 	entry->relam = oid;
 
@@ -201,20 +204,20 @@ hypo_newIndex(Oid relid, char *accessMethod, int nkeycolumns, int ninccolumns,
 #endif
 
 	ReleaseSysCache(tuple);
-	entry->indexname = palloc0(NAMEDATALEN);
+	entry->indexname = (char *) palloc0(NAMEDATALEN);
 	/* palloc all arrays */
-	entry->indexkeys = palloc0(sizeof(short int) * (nkeycolumns + ninccolumns));
-	entry->indexcollations = palloc0(sizeof(Oid) * nkeycolumns);
-	entry->opfamily = palloc0(sizeof(Oid) * nkeycolumns);
-	entry->opclass = palloc0(sizeof(Oid) * nkeycolumns);
-	entry->opcintype = palloc0(sizeof(Oid) * nkeycolumns);
+	entry->indexkeys = (short int *) palloc0(sizeof(short int) * (nkeycolumns + ninccolumns));
+	entry->indexcollations = (Oid *) palloc0(sizeof(Oid) * nkeycolumns);
+	entry->opfamily = (Oid *) palloc0(sizeof(Oid) * nkeycolumns);
+	entry->opclass = (Oid *) palloc0(sizeof(Oid) * nkeycolumns);
+	entry->opcintype = (Oid *) palloc0(sizeof(Oid) * nkeycolumns);
 	/* only palloc sort related fields if needed */
 	if ((entry->relam == BTREE_AM_OID) || (entry->amcanorder))
 	{
 		if (entry->relam != BTREE_AM_OID)
-			entry->sortopfamily = palloc0(sizeof(Oid) * nkeycolumns);
-		entry->reverse_sort = palloc0(sizeof(bool) * nkeycolumns);
-		entry->nulls_first = palloc0(sizeof(bool) * nkeycolumns);
+			entry->sortopfamily = (Oid *) palloc0(sizeof(Oid) * nkeycolumns);
+		entry->reverse_sort = (bool *) palloc0(sizeof(bool) * nkeycolumns);
+		entry->nulls_first = (bool *) palloc0(sizeof(bool) * nkeycolumns);
 	}
 	else
 	{
@@ -223,7 +226,7 @@ hypo_newIndex(Oid relid, char *accessMethod, int nkeycolumns, int ninccolumns,
 		entry->nulls_first = NULL;
 	}
 #if PG_VERSION_NUM >= 90500
-	entry->canreturn = palloc0(sizeof(bool) * (nkeycolumns + ninccolumns));
+	entry->canreturn = (bool *) palloc0(sizeof(bool) * (nkeycolumns + ninccolumns));
 #endif
 	entry->indexprs = NIL;
 	entry->indpred = NIL;
@@ -231,25 +234,25 @@ hypo_newIndex(Oid relid, char *accessMethod, int nkeycolumns, int ninccolumns,
 
 	MemoryContextSwitchTo(oldcontext);
 
-	entry->oid = hypo_getNewOid(relid);
-	entry->relid = relid;
-	entry->immediate = true;
-
-	if (options != NIL)
-	{
-		Datum		reloptions;
-
-		/*
-		 * Parse AM-specific options, convert to text array form, validate.
-		 */
-		reloptions = transformRelOptions((Datum) 0, options,
-										 NULL, NULL, false, false);
-
-		(void) index_reloptions(amoptions, reloptions, true);
-	}
-
 	PG_TRY();
 	{
+		entry->oid = hypo_getNewOid(relid);
+		entry->relid = relid;
+		entry->immediate = true;
+
+		if (options != NIL)
+		{
+			Datum		reloptions;
+
+			/*
+			 * Parse AM-specific options, convert to text array form, validate.
+			 */
+			reloptions = transformRelOptions((Datum) 0, options,
+											 NULL, NULL, false, false);
+
+			(void) index_reloptions(amoptions, InvalidOid, reloptions, true);
+		}
+
 		/*
 		 * reject unsupported am. It could be done earlier but it's simpler
 		 * (and was previously done) here.
@@ -275,8 +278,8 @@ hypo_newIndex(Oid relid, char *accessMethod, int nkeycolumns, int ninccolumns,
 			 * do not store hypothetical indexes with access method not
 			 * supported
 			 */
-			elog(ERROR, "hypopg: access method \"%s\" is not supported",
-				 accessMethod);
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("hypopg: access method \"%s\" is not supported", accessMethod)));
 			break;
 		}
 
@@ -410,7 +413,26 @@ hypo_index_store_parsetree(IndexStmt *node, const char *queryString)
 #endif
 	}
 
-	/* Run parse analysis ... */
+    /* This PG 9.2 API port models ordinary Astore btree indexes only. */
+    {
+        Relation r = table_open(relid, NoLock);
+        bool supported = RelationIsAstoreFormat(r) && RelationIsRowFormat(r) &&
+                         !RelationIsPartitioned(r) && !RELATION_OWN_BUCKET(r);
+        table_close(r, NoLock);
+        if (!supported)
+            ereport(
+                ERROR,
+                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                 errmsg("hypopg: only nonpartitioned, nonbucketed Astore tables are supported")));
+    }
+    if (node->indexIncludingParams != NIL || node->excludeOpNames != NIL || node->isPartitioned ||
+        node->isGlobal)
+        ereport(ERROR,
+                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                 errmsg("hypopg: INCLUDE, exclusion and partition indexes are not supported")));
+
+    /* Run parse analysis ... */
+
 	node = transformIndexStmt(relid, node, queryString);
 
 	nkeycolumns = list_length(node->indexParams);
@@ -1019,7 +1041,7 @@ hypo_injectHypotheticalIndex(PlannerInfo *root,
 #if PG_VERSION_NUM >= 110000
 	index->nkeycolumns = nkeycolumns = entry->nkeycolumns;
 #else
-	nkeycolumns = ncolumns;
+	index->nkeycolumns = nkeycolumns = ncolumns;
 #endif
 
 	index->indexkeys = (int *) palloc(sizeof(int) * ncolumns);
@@ -1030,7 +1052,7 @@ hypo_injectHypotheticalIndex(PlannerInfo *root,
 	if ((index->relam == BTREE_AM_OID) || entry->amcanorder)
 	{
 		if (index->relam != BTREE_AM_OID)
-			index->sortopfamily = palloc0(sizeof(Oid) * nkeycolumns);
+			index->sortopfamily = (Oid *) palloc0(sizeof(Oid) * nkeycolumns);
 
 		index->reverse_sort = (bool *) palloc(sizeof(bool) * nkeycolumns);
 		index->nulls_first = (bool *) palloc(sizeof(bool) * nkeycolumns);
@@ -1101,7 +1123,7 @@ hypo_injectHypotheticalIndex(PlannerInfo *root,
 
 	index->unique = entry->unique;
 
-	index->amcostestimate = entry->amcostestimate;
+	index->amcostestimate_oid = entry->amcostestimate;
 	index->immediate = entry->immediate;
 #if PG_VERSION_NUM < 90500
 	index->canreturn = entry->canreturn;
@@ -1197,6 +1219,7 @@ hypo_explain_get_index_name_hook(Oid indexId)
 Datum
 hypopg(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	MemoryContext per_query_ctx;
 	MemoryContext oldcontext;
@@ -1257,7 +1280,7 @@ hypopg(PG_FUNCTION_ARGS)
 		initStringInfo(&exprsString);
 		foreach(lc2, entry->indexprs)
 		{
-			Node	   *expr = lfirst(lc2);
+			Node	   *expr = (Node *) lfirst(lc2);
 
 			appendStringInfo(&exprsString, "%s", nodeToString(expr));
 		}
@@ -1298,6 +1321,7 @@ hypopg(PG_FUNCTION_ARGS)
 Datum
 hypopg_create_index(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	char	   *sql = TextDatumGetCString(PG_GETARG_DATUM(0));
 	List	   *parsetree_list;
 	ListCell   *parsetree_item;
@@ -1377,6 +1401,7 @@ hypopg_create_index(PG_FUNCTION_ARGS)
 Datum
 hypopg_drop_index(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	Oid			indexid = PG_GETARG_OID(0);
 
 	PG_RETURN_BOOL(hypo_index_remove(indexid));
@@ -1388,6 +1413,7 @@ hypopg_drop_index(PG_FUNCTION_ARGS)
 Datum
 hypopg_relation_size(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	BlockNumber pages;
 	double		tuples;
 	Oid			indexid = PG_GETARG_OID(0);
@@ -1424,6 +1450,7 @@ hypopg_relation_size(PG_FUNCTION_ARGS)
 Datum
 hypopg_get_indexdef(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	Oid			indexid = PG_GETARG_OID(0);
 	ListCell   *indexpr_item;
 	StringInfoData buf;
@@ -1591,6 +1618,7 @@ hypopg_get_indexdef(PG_FUNCTION_ARGS)
 Datum
 hypopg_reset_index(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	hypo_index_reset();
 	PG_RETURN_VOID();
 }
@@ -1603,6 +1631,7 @@ hypopg_reset_index(PG_FUNCTION_ARGS)
 Datum
 hypopg_hide_index(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	Oid indexid = PG_GETARG_OID(0);
 	MemoryContext old_context;
 	bool is_hypo = false;
@@ -1647,6 +1676,7 @@ hypopg_hide_index(PG_FUNCTION_ARGS)
 Datum
 hypopg_unhide_index(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	Oid indexid = PG_GETARG_OID(0);
 
 	PG_RETURN_BOOL(hypo_index_unhide(indexid));
@@ -1658,6 +1688,7 @@ hypopg_unhide_index(PG_FUNCTION_ARGS)
 Datum
 hypopg_unhide_all_indexes(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	list_free(hypoHiddenIndexes);
 	hypoHiddenIndexes = NIL;
 	PG_RETURN_VOID();
@@ -1669,6 +1700,7 @@ hypopg_unhide_all_indexes(PG_FUNCTION_ARGS)
 Datum
 hypopg_hidden_indexes(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	MemoryContext oldcontext;
 	TupleDesc tupdesc;
@@ -1837,7 +1869,7 @@ hypo_estimate_index_simple(hypoIndex * entry, BlockNumber *pages, double *tuples
 		palloc0((rel->max_attr - rel->min_attr + 1) * sizeof(int32));
 
 	estimate_rel_size(relation, rel->attr_widths - rel->min_attr,
-					  &rel->pages, &rel->tuples, &rel->allvisfrac);
+					  &rel->pages, &rel->tuples, &rel->allvisfrac, NULL, NULL);
 
 	/* Close the relation and release the lock now */
 	table_close(relation, AccessShareLock);
@@ -2188,7 +2220,7 @@ hypo_estimate_index_colsize(hypoIndex * entry, int col)
 
 	/* If simple attribute, return avg width */
 	if (entry->indexkeys[col] != 0)
-		return get_attavgwidth(entry->relid, entry->indexkeys[col]);
+		return get_attavgwidth(entry->relid, entry->indexkeys[col], false);
 
 	/* It's an expression */
 	pos = 0;
@@ -2203,7 +2235,7 @@ hypo_estimate_index_colsize(hypoIndex * entry, int col)
 	expr = (Node *) list_nth(entry->indexprs, pos);
 
 	if (IsA(expr, Var) &&((Var *) expr)->varattno != InvalidAttrNumber)
-		return get_attavgwidth(entry->relid, ((Var *) expr)->varattno);
+		return get_attavgwidth(entry->relid, ((Var *) expr)->varattno, false);
 
 	if (IsA(expr, FuncExpr))
 	{
@@ -2226,7 +2258,7 @@ hypo_estimate_index_colsize(hypoIndex * entry, int col)
 						var = (Var *) linitial(funcexpr->args);
 
 						if (var->varattno > 0)
-							return get_attavgwidth(entry->relid, var->varattno);
+							return get_attavgwidth(entry->relid, var->varattno, false);
 					}
 					break;
 				}
@@ -2309,7 +2341,7 @@ hypo_can_return(hypoIndex * entry, Oid atttype, int i, char *amname)
 				ReleaseSysCache(tuple);
 
 				in.attType = atttype;
-				cache = palloc0(sizeof(SpGistCache));
+				cache = (SpGistCache *) palloc0(sizeof(SpGistCache));
 
 				OidFunctionCall2Coll(funcid, entry->indexcollations[i],
 									 PointerGetDatum(&in),
@@ -2357,4 +2389,21 @@ hypo_discover_am(char *amname, Oid oid)
 	if (strcmp(amname, "bloom") == 0)
 		BLOOM_AM_OID = oid;
 #endif
+}
+
+/* Used by index_advisor before constructing dynamic PREPARE SQL.  Parse SQL
+ * with the server parser so comments, quoted semicolons and dollar strings
+ * retain their meaning, while additional/utility statements are rejected. */
+extern "C" Datum og_hypopg_check_query(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(og_hypopg_check_query);
+Datum
+og_hypopg_check_query(PG_FUNCTION_ARGS)
+{
+    hypo_ensure_extension();
+ text *input = PG_GETARG_TEXT_PP(0);
+ List *stmts = pg_parse_query(text_to_cstring(input));
+ if (list_length(stmts) != 1 || !IsA(linitial(stmts), SelectStmt))
+  ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+   errmsg("index_advisor requires a single SELECT statement")));
+ PG_RETURN_TEXT_P(input);
 }

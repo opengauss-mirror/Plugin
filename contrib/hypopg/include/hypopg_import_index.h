@@ -42,17 +42,15 @@
 #endif
 
 
-extern List *build_index_tlist(PlannerInfo *root, IndexOptInfo *index,
-				  Relation heapRelation);
+extern List* build_index_tlist(PlannerInfo* root, IndexOptInfo* index, Relation heapRelation);
 #if PG_VERSION_NUM < 100000
-extern Oid GetIndexOpClass(List *opclass, Oid attrType,
-				char *accessMethodName, Oid accessMethodId);
+extern Oid GetIndexOpClass(List* opclass, Oid attrType, char* accessMethodName, Oid accessMethodId);
 #endif
 
-extern void CheckPredicate(Expr *predicate);
-extern bool CheckMutability(Expr *expr);
+extern void CheckPredicate(Expr* predicate);
+extern bool CheckMutability(Expr* expr);
 #if PG_VERSION_NUM < 90500
-extern char *get_am_name(Oid amOid);
+extern char* get_am_name(Oid amOid);
 #endif
 
-#endif		/* _HYPOPG_IMPORT_INDEX_H_ */
+#endif /* _HYPOPG_IMPORT_INDEX_H_ */

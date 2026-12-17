@@ -1,3 +1,7 @@
+# Use kernel configuration when this directory is copied into openGauss/contrib.
+ifneq ($(wildcard ../../src/Makefile.global),)
+include Makefile.kernel
+else
 EXTENSION = hypopg
 EXTVERSION   = $(shell grep default_version $(EXTENSION).control | sed -e "s/default_version[[:space:]]*=[[:space:]]*'\([^']*\)'/\1/")
 TESTS        = $(wildcard test/sql/*.sql)
@@ -60,3 +64,5 @@ deb: release-zip
 	unzip ./${EXTENSION}-$(EXTVERSION).zip -d $(DEBUILD_ROOT)
 	cd $(DEBUILD_ROOT)/${EXTENSION}-$(EXTVERSION) && make -f debian/rules orig
 	cd $(DEBUILD_ROOT)/${EXTENSION}-$(EXTVERSION) && debuild -us -uc -sa
+
+endif # native openGauss source-tree build

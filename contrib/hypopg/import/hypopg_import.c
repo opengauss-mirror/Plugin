@@ -22,6 +22,9 @@
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
 
+#ifdef HYPOPG_OPENGAUSS
+#include "include/og_compat.h"
+#endif
 #include "include/hypopg_import.h"
 
 /*

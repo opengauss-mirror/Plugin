@@ -1,0 +1,25 @@
+REGRESS = opengauss_basic
+MODULE_big = hypopg
+OBJS = build-kernel/hypopg.o build-kernel/hypopg_index.o build-kernel/import/hypopg_import.o build-kernel/import/hypopg_import_index.o
+EXTENSION = hypopg
+DATA = hypopg--1.4.1.sql
+PG_CPPFLAGS += -DHYPOPG_OPENGAUSS
+
+# Native configure/Make builds: inherit the kernel's configuration and ABI.
+.DEFAULT_GOAL := all
+subdir = contrib/$(notdir $(CURDIR))
+top_builddir = ../..
+include $(top_builddir)/src/Makefile.global
+include $(top_srcdir)/contrib/contrib-global.mk
+
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC
+
+# PostgreSQL imports retain .c names but use openGauss's C++ compiler.
+build-kernel/%.o: %.c $(wildcard *.h include/*.h src/*.h)
+	@$(MKDIR_P) $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x c++ -c $< -o $@
+
+build-kernel/%.control: %.control
+	@$(MKDIR_P) $(dir $@)
+	sed '/^trusted[[:space:]]*=/d' $< > $@

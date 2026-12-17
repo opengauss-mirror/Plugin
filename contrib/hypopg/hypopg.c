@@ -32,66 +32,45 @@
 #include "executor/spi.h"
 #include "miscadmin.h"
 #include "utils/elog.h"
+#include "utils/plancache.h"
+#include "commands/extension.h"
 
+#ifdef HYPOPG_OPENGAUSS
+#include "include/og_compat.h"
+#endif
 #include "include/hypopg.h"
 #include "include/hypopg_import.h"
 #include "include/hypopg_index.h"
 
 PG_MODULE_MAGIC;
 
-/*--- Variables exported ---*/
+/* The kernel rendezvous table and allocation context are session-owned. */
+HypoSessionState *hypo_session_state(void)
+{
+    void **slot = find_rendezvous_variable("hypopg.session");
+    if (*slot == NULL)
+        *slot = MemoryContextAllocZero(u_sess->top_mem_cxt, sizeof(HypoSessionState));
+    return (HypoSessionState *)*slot;
+}
 
-bool		isExplain;
-bool		hypo_is_enabled;
-bool		hypo_use_real_oids;
-MemoryContext HypoMemoryContext;
-
-/*--- Private variables ---*/
-
-static Oid last_oid = InvalidOid;
-static Oid min_fake_oid = InvalidOid;
-static bool oid_wraparound = false;
+#define hypo_use_real_oids (hypo_session_state()->realOids)
+#define last_oid (hypo_session_state()->lastOid)
+#define min_fake_oid (hypo_session_state()->minOid)
+#define oid_wraparound (hypo_session_state()->wrapped)
+#define extension_identity (hypo_session_state()->extensionOid)
+#define original_core_enable (hypo_session_state()->coreEnabled)
+#define prev_utility_hook ((ProcessUtility_hook_type)hypo_session_state()->previousUtility)
 
 /*--- Functions --- */
 
-PGDLLEXPORT void _PG_init(void);
+extern "C" PGDLLEXPORT void _PG_init(void);
 
-PGDLLEXPORT Datum hypopg_reset(PG_FUNCTION_ARGS);
+extern "C" PGDLLEXPORT Datum hypopg_reset(PG_FUNCTION_ARGS);
 
 PG_FUNCTION_INFO_V1(hypopg_reset);
 
-static void
-			hypo_utility_hook(
-#if PG_VERSION_NUM >= 100000
-							  PlannedStmt *pstmt,
-#else
-							  Node *parsetree,
-#endif
-							  const char *queryString,
-#if PG_VERSION_NUM >= 140000
-							  bool readOnlyTree,
-#endif
-#if PG_VERSION_NUM >= 90300
-							  ProcessUtilityContext context,
-#endif
-							  ParamListInfo params,
-#if PG_VERSION_NUM >= 100000
-							  QueryEnvironment *queryEnv,
-#endif
-#if PG_VERSION_NUM < 90300
-							  bool isTopLevel,
-#endif
-							  DestReceiver *dest,
-#if PG_VERSION_NUM < 130000
-							  char *completionTag
-#else
-							  QueryCompletion *qc
-#endif
-							  );
-static ProcessUtility_hook_type prev_utility_hook = NULL;
-
-static void hypo_executorEnd_hook(QueryDesc *queryDesc);
-static ExecutorEnd_hook_type prev_ExecutorEnd_hook = NULL;
+static void hypo_utility_hook(processutility_context *ctx, DestReceiver *dest,
+ bool sentToRemote, char *completionTag, ProcessUtilityContext context, bool isCtas);
 
 
 static Oid hypo_get_min_fake_oid(void);
@@ -99,7 +78,7 @@ static void hypo_get_relation_info_hook(PlannerInfo *root,
 										Oid relationObjectId,
 										bool inhparent,
 										RelOptInfo *rel);
-static get_relation_info_hook_type prev_get_relation_info_hook = NULL;
+static THR_LOCAL get_relation_info_hook_type prev_get_relation_info_hook = NULL;
 
 static bool hypo_index_match_table(hypoIndex *entry, Oid relid);
 static bool hypo_is_simple_explain(Node *node);
@@ -107,24 +86,22 @@ static bool hypo_is_simple_explain(Node *node);
 void
 _PG_init(void)
 {
-	/* Install hooks */
-	prev_utility_hook = ProcessUtility_hook;
-	ProcessUtility_hook = hypo_utility_hook;
+    if (g_instance.attr.attr_common.enable_global_plancache)
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("hypopg requires enable_global_plancache=off")));
 
-	prev_ExecutorEnd_hook = ExecutorEnd_hook;
-	ExecutorEnd_hook = hypo_executorEnd_hook;
+    /* Only the session-owned utility hook persists between statements.
+     * Thread-owned planner/explain hooks are installed around each utility
+     * invocation and restored even when EXPLAIN raises an error. */
+    hypo_session_state()->previousUtility = u_sess->hook_cxt.standardProcessUtilityHook;
+    u_sess->hook_cxt.standardProcessUtilityHook = (void *)hypo_utility_hook;
 
-	prev_get_relation_info_hook = get_relation_info_hook;
-	get_relation_info_hook = hypo_get_relation_info_hook;
-
-	prev_explain_get_index_name_hook = explain_get_index_name_hook;
-	explain_get_index_name_hook = hypo_explain_get_index_name_hook;
-
+	extension_identity = get_extension_oid("hypopg", true);
 	isExplain = false;
 	hypoIndexes = NIL;
 	hypoHiddenIndexes = NIL;
 
-	HypoMemoryContext = AllocSetContextCreate(TopMemoryContext,
+	HypoMemoryContext = AllocSetContextCreate(u_sess->top_mem_cxt,
 											  "HypoPG context",
 #if PG_VERSION_NUM >= 90600
 											  ALLOCSET_DEFAULT_SIZES
@@ -272,103 +249,81 @@ hypo_reset_fake_oids(void)
 	oid_wraparound = false;
 }
 
+/* A library stays loaded after DROP, including DROP in another session.
+ * On removal/recreation, never carry hypothetical state across identities. */
+void hypo_ensure_extension(void)
+{
+    Oid current = get_extension_oid("hypopg", true);
+    if (current != extension_identity)
+    {
+        hypoIndexes = NIL;
+        hypoHiddenIndexes = NIL;
+        MemoryContextReset(HypoMemoryContext);
+        hypo_reset_fake_oids();
+        extension_identity = current;
+    }
+}
+
 /* This function setup the "isExplain" flag for next hooks.
  * If this flag is setup, we can add hypothetical indexes.
  */
-void
-hypo_utility_hook(
-#if PG_VERSION_NUM >= 100000
-				  PlannedStmt *pstmt,
-#else
-				  Node *parsetree,
-#endif
-				  const char *queryString,
-#if PG_VERSION_NUM >= 140000
-				  bool readOnlyTree,
-#endif
-#if PG_VERSION_NUM >= 90300
-				  ProcessUtilityContext context,
-#endif
-				  ParamListInfo params,
-#if PG_VERSION_NUM >= 100000
-				  QueryEnvironment *queryEnv,
-#endif
-#if PG_VERSION_NUM < 90300
-				  bool isTopLevel,
-#endif
-				  DestReceiver *dest,
-#if PG_VERSION_NUM < 130000
-				  char *completionTag
-#else
-				  QueryCompletion *qc
-#endif
-				  )
+void hypo_utility_hook(processutility_context *ctx, DestReceiver *dest, bool sentToRemote,
+                       char *completionTag, ProcessUtilityContext context, bool isCtas)
 {
-	isExplain = hypo_is_simple_explain(
-#if PG_VERSION_NUM >= 100000
-									   (Node *) pstmt
-#else
-									   parsetree
-#endif
-									   );
-
-	if (prev_utility_hook)
-		prev_utility_hook(
-#if PG_VERSION_NUM >= 100000
-						  pstmt,
-#else
-						  parsetree,
-#endif
-						  queryString,
-#if PG_VERSION_NUM >= 140000
-						  readOnlyTree,
-#endif
-#if PG_VERSION_NUM >= 90300
-						  context,
-#endif
-						  params,
-#if PG_VERSION_NUM >= 100000
-						  queryEnv,
-#endif
-#if PG_VERSION_NUM < 90300
-						  isTopLevel,
-#endif
-						  dest,
-#if PG_VERSION_NUM < 130000
-						  completionTag
-#else
-						  qc
-#endif
-						  );
-	else
-		standard_ProcessUtility(
-#if PG_VERSION_NUM >= 100000
-								pstmt,
-#else
-								parsetree,
-#endif
-								queryString,
-#if PG_VERSION_NUM >= 140000
-								readOnlyTree,
-#endif
-#if PG_VERSION_NUM >= 90300
-								context,
-#endif
-								params,
-#if PG_VERSION_NUM >= 100000
-								queryEnv,
-#endif
-#if PG_VERSION_NUM < 90300
-								isTopLevel,
-#endif
-								dest,
-#if PG_VERSION_NUM < 130000
-						  completionTag
-#else
-						  qc
-#endif
-						  );
-
+    hypo_ensure_extension();
+    get_relation_info_hook_type saved_relation_hook = get_relation_info_hook;
+    explain_get_index_name_hook_type saved_explain_hook = explain_get_index_name_hook;
+    get_relation_info_hook_type saved_previous_relation = prev_get_relation_info_hook;
+    explain_get_index_name_hook_type saved_previous_explain = prev_explain_get_index_name_hook;
+    prev_get_relation_info_hook = saved_relation_hook;
+    prev_explain_get_index_name_hook = saved_explain_hook;
+    get_relation_info_hook = hypo_get_relation_info_hook;
+    explain_get_index_name_hook = hypo_explain_get_index_name_hook;
+    u_sess->hook_cxt.standardProcessUtilityHook = (void *)prev_utility_hook;
+    bool saved_explain = isExplain;
+    bool saved_enable = u_sess->attr.attr_sql.enable_hypo_index;
+    bool saved_core_enable = original_core_enable;
+    original_core_enable = saved_enable;
+    bool planning_hypotheticals = hypo_is_simple_explain(ctx->parse_tree) && hypo_is_enabled &&
+                                  (hypoIndexes != NIL || hypoHiddenIndexes != NIL);
+    isExplain = hypo_is_simple_explain(ctx->parse_tree) && hypo_is_enabled;
+    if (isExplain)
+        u_sess->attr.attr_sql.enable_hypo_index = true;
+    PG_TRY();
+    {
+        /* Replan prepared statements under the current hypothetical state.  Such
+         * plans must never be reused by a later EXECUTE (including after errors). */
+        if (planning_hypotheticals)
+            ResetPlanCache();
+        standard_ProcessUtility(ctx, dest, sentToRemote, completionTag, context, isCtas);
+        if (IsA(ctx->parse_tree, DropStmt))
+            hypo_ensure_extension();
+    }
+    PG_CATCH();
+    {
+        get_relation_info_hook = saved_relation_hook;
+        explain_get_index_name_hook = saved_explain_hook;
+        prev_get_relation_info_hook = saved_previous_relation;
+        prev_explain_get_index_name_hook = saved_previous_explain;
+        u_sess->hook_cxt.standardProcessUtilityHook = (void *)hypo_utility_hook;
+        original_core_enable = saved_core_enable;
+        isExplain = saved_explain;
+        u_sess->attr.attr_sql.enable_hypo_index = saved_enable;
+        if (planning_hypotheticals)
+            ResetPlanCache();
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    get_relation_info_hook = saved_relation_hook;
+    explain_get_index_name_hook = saved_explain_hook;
+    prev_get_relation_info_hook = saved_previous_relation;
+    prev_explain_get_index_name_hook = saved_previous_explain;
+    u_sess->hook_cxt.standardProcessUtilityHook = (void *)hypo_utility_hook;
+    original_core_enable = saved_core_enable;
+    isExplain = saved_explain;
+    u_sess->attr.attr_sql.enable_hypo_index = saved_enable;
+    if (planning_hypotheticals)
+        ResetPlanCache();
 }
 
 static bool
@@ -437,18 +392,6 @@ hypo_is_simple_explain(Node *parsetree)
 	return false;
 }
 
-
-/* Reset the isExplain flag after each query */
-static void
-hypo_executorEnd_hook(QueryDesc *queryDesc)
-{
-	isExplain = false;
-
-	if (prev_ExecutorEnd_hook)
-		prev_ExecutorEnd_hook(queryDesc);
-	else
-		standard_ExecutorEnd(queryDesc);
-}
 
 /*
  * Return the minmum usable oid in the FirstBootstrapObjectId -
@@ -538,8 +481,26 @@ hypo_get_relation_info_hook(PlannerInfo *root,
 		table_close(relation, AccessShareLock);
 	}
 
-	if (prev_get_relation_info_hook)
-		prev_get_relation_info_hook(root, relationObjectId, inhparent, rel);
+    /* enable_hypo_index is temporarily needed for planner bookkeeping.
+     * The built-in hook must still see the caller's original setting, so
+     * globally registered kernel hypothetical indexes are not activated by us. */
+    if (prev_get_relation_info_hook)
+    {
+        bool saved_enable = u_sess->attr.attr_sql.enable_hypo_index;
+        if (isExplain)
+            u_sess->attr.attr_sql.enable_hypo_index = original_core_enable;
+        PG_TRY();
+        {
+            prev_get_relation_info_hook(root, relationObjectId, inhparent, rel);
+        }
+        PG_CATCH();
+        {
+            u_sess->attr.attr_sql.enable_hypo_index = saved_enable;
+            PG_RE_THROW();
+        }
+        PG_END_TRY();
+        u_sess->attr.attr_sql.enable_hypo_index = saved_enable;
+    }
 }
 
 /*
@@ -548,6 +509,7 @@ hypo_get_relation_info_hook(PlannerInfo *root,
 PGDLLEXPORT Datum
 hypopg_reset(PG_FUNCTION_ARGS)
 {
+    hypo_ensure_extension();
 	hypo_index_reset();
 	PG_RETURN_VOID();
 }
