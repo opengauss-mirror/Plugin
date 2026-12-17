@@ -1,0 +1,40 @@
+# Source ~/.bashrc_og before compilation.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+OG_TEST_DIR ?= /usr1/x30060124/pg_plugin/tsm-opengauss/tests
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+MODULE := tsm_system_time
+# knl_session layout depends on build features (for example USE_SPQ).
+# Use the matching kernel build definitions, or supply them explicitly.
+OG_DEFINES_FILE ?= $(OG_SOURCE)/tmp_build/src/common/backend/parser/CMakeFiles/common_backend_parser.dir/flags.make
+OG_KERNEL_DEFINES ?= $(shell sed -n 's/^CXX_DEFINES = //p' $(OG_DEFINES_FILE) 2>/dev/null)
+ifeq ($(strip $(OG_KERNEL_DEFINES)),)
+$(error Set OG_KERNEL_DEFINES to the matching kernel CXX_DEFINES; cannot safely guess session ABI)
+endif
+OG_FLAGS := -std=c++14 -fsigned-char -O2 -g -fPIC -fno-strict-aliasing -fwrapv -Wno-write-strings \
+ $(OG_KERNEL_DEFINES) \
+ -DTSM_OPENGAUSS -DTSM_TIME \
+ -I$(OG_INCLUDEDIR) -I$(OG_SOURCE)/src/include
+.PHONY: all install clean installcheck
+all: $(OG_BUILD)/$(MODULE).so $(OG_BUILD)/$(MODULE).control $(OG_BUILD)/$(MODULE)--1.0.sql
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/$(MODULE).o: $(MODULE).c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/$(MODULE).so: $(OG_BUILD)/$(MODULE).o
+	$(CXX) $(LDFLAGS) -shared -o $@ $^
+$(OG_BUILD)/$(MODULE).control: $(MODULE).control | $(OG_BUILD)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+$(OG_BUILD)/$(MODULE)--1.0.sql: $(MODULE).opengauss.sql | $(OG_BUILD)
+	cp $< $@
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/$(MODULE).so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 $(OG_BUILD)/$(MODULE).control $(OG_BUILD)/$(MODULE)--1.0.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+installcheck:
+	python3 $(OG_TEST_DIR)/opengauss_check.py
+clean:
+	rm -rf $(OG_BUILD)
