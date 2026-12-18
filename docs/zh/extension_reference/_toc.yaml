@@ -310,4 +310,44 @@ sections:
       - label: spqplugin_v2概述与安装
         href: ./spqplugin_v2.md
       - label: spqplugin_v2使用说明
-        href: ./spqplugin_v2_usage.md            
+        href: ./spqplugin_v2_usage.md
+  - label: uuid-ossp Extension
+    href: ./uuid_ossp.md
+  - label: pg_repack Extension
+    href: ./pg_repack.md
+  - label: pg_prewarm Extension
+    href: ./pg_prewarm.md
+  - label: tsm_system_rows Extension
+    href: ./tsm_system_rows.md
+  - label: tsm_system_time Extension
+    href: ./tsm_system_time.md
+  - label: hypopg Extension
+    href: ./hypopg.md
+  - label: index_advisor Extension
+    href: ./index_advisor.md
+  - label: pg_cron Extension
+    href: ./pg_cron.md
+  - label: pgmq Extension
+    href: ./pgmq.md
+  - label: supabase_vault Extension
+    href: ./supabase_vault.md
+  - label: address_standardizer Extension
+    href: ./address_standardizer.md
+  - label: address_standardizer_data_us Extension
+    href: ./address_standardizer_data_us.md
+  - label: pgaudit Extension
+    href: ./pgaudit.md
+  - label: http Extension
+    href: ./http.md
+  - label: pg_net Extension
+    href: ./pg_net.md
+  - label: pg_hashids Extension
+    href: ./pg_hashids.md
+  - label: pgjwt Extension
+    href: ./pgjwt.md
+  - label: pgtap Extension
+    href: ./pgtap.md
+  - label: pg_visibility Extension
+    href: ./pg_visibility.md
+  - label: amcheck Extension
+    href: ./amcheck.md
