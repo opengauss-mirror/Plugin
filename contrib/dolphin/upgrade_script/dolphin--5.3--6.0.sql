@@ -335,3 +335,62 @@ CREATE OR REPLACE FUNCTION pg_catalog.mod(bigint, tinyblob) RETURNS number LANGU
 CREATE OR REPLACE FUNCTION pg_catalog.mod(bigint, blob) RETURNS number LANGUAGE SQL IMMUTABLE STRICT as 'select pg_catalog.b_numeric_mod(cast($1 as number), cast($2 as number))';
 CREATE OR REPLACE FUNCTION pg_catalog.mod(bigint, mediumblob) RETURNS number LANGUAGE SQL IMMUTABLE STRICT as 'select pg_catalog.b_numeric_mod(cast($1 as number), cast($2 as number))';
 CREATE OR REPLACE FUNCTION pg_catalog.mod(bigint, longblob) RETURNS number LANGUAGE SQL IMMUTABLE STRICT as 'select pg_catalog.b_numeric_mod(cast($1 as number), cast($2 as number))';
+
+-- Fix performance_schema.threads for openGauss issue #8667:
+-- foreground sessions were always reported as BACKGROUND and several
+-- processlist attributes (command, host, connection type, etc.) were
+-- left empty.
+CREATE OR REPLACE VIEW performance_schema.threads AS
+WITH session_threads AS (
+    SELECT
+        pid,
+        application_name,
+        usename,
+        client_addr,
+        client_port,
+        datname,
+        backend_start,
+        state,
+        query,
+        resource_pool,
+        CASE WHEN query_start IS NOT NULL OR client_port IS NOT NULL
+             THEN 'FOREGROUND' ELSE 'BACKGROUND' END AS thread_type
+    FROM pg_stat_activity
+)
+SELECT
+    CAST(pid AS bigint) AS THREAD_ID,
+    CAST(application_name AS VARCHAR(128)) AS NAME,
+    CAST(thread_type AS varchar(10)) AS TYPE,
+    CAST(CASE WHEN thread_type = 'FOREGROUND' THEN pid END AS bigint) AS PROCESSLIST_ID,
+    CAST(CASE WHEN thread_type = 'FOREGROUND' THEN usename END AS varchar(32)) AS PROCESSLIST_USER,
+    CAST(CASE WHEN thread_type <> 'FOREGROUND' THEN NULL
+              WHEN client_addr IS NULL THEN 'localhost'
+              ELSE client_addr::TEXT || ':' || client_port END AS varchar(255)) AS PROCESSLIST_HOST,
+    CAST(CASE WHEN thread_type = 'FOREGROUND' THEN datname END AS varchar(64)) AS PROCESSLIST_DB,
+    CAST(CASE WHEN thread_type <> 'FOREGROUND' THEN NULL
+              WHEN state LIKE 'idle%' THEN 'Sleep'
+              ELSE 'Query' END AS varchar(16)) AS PROCESSLIST_COMMAND,
+    CAST(CASE WHEN thread_type = 'FOREGROUND' THEN EXTRACT(EPOCH FROM (now() - backend_start)) END AS bigint) AS PROCESSLIST_TIME,
+    CAST(CASE WHEN thread_type = 'FOREGROUND' THEN state END AS varchar(64)) AS PROCESSLIST_STATE,
+    CAST(CASE WHEN thread_type = 'FOREGROUND' THEN query END AS text) AS PROCESSLIST_INFO,
+    CAST(NULL AS bigint) AS PARENT_THREAD_ID,
+    CAST(NULL AS varchar(64)) AS ROLE,
+    CAST('YES' AS varchar(3)) AS INSTRUMENTED,
+    CAST('YES' AS varchar(3)) AS HISTORY,
+    CAST(CASE WHEN thread_type <> 'FOREGROUND' THEN NULL
+              WHEN client_addr IS NULL THEN 'Socket'
+              ELSE 'TCP/IP' END AS varchar(16)) AS CONNECTION_TYPE,
+    CAST(pid AS bigint) AS THREAD_OS_ID,
+    CAST(resource_pool AS varchar(64)) AS RESOURCE_GROUP,
+    CAST(CASE WHEN pg_is_in_recovery() THEN 'SECONDARY' ELSE 'PRIMARY' END AS varchar(16)) AS EXECUTION_ENGINE,
+    CAST(NULL as bigint) AS CONTROLLED_MEMORY,
+    CAST(NULL as bigint) AS MAX_CONTROLLED_MEMORY,
+    CAST(NULL as bigint) AS TOTAL_MEMORY,
+    CAST(NULL as bigint) AS MAX_TOTAL_MEMORY,
+    CAST('NO' as varchar(3)) AS TELEMETRY_ACTIVE
+FROM
+    session_threads
+ORDER BY
+    pid;
+
+GRANT SELECT ON performance_schema.threads TO PUBLIC;

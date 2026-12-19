@@ -365,6 +365,18 @@ SELECT PROCESSLIST_ID, PROCESSLIST_USER, PROCESSLIST_HOST FROM performance_schem
 ----------------+------------------+------------------
 (0 rows)
 
+SELECT count(*) FROM performance_schema.threads WHERE PROCESSLIST_INFO LIKE '%issue8667%' AND TYPE = 'FOREGROUND' AND PROCESSLIST_COMMAND = 'Query' AND CONNECTION_TYPE IN ('TCP/IP', 'Socket') AND PROCESSLIST_USER IS NOT NULL AND PROCESSLIST_HOST IS NOT NULL AND PROCESSLIST_DB IS NOT NULL;
+ count 
+-------
+     1
+(1 row)
+
+SELECT count(*) FROM performance_schema.threads WHERE TYPE NOT IN ('FOREGROUND', 'BACKGROUND');
+ count 
+-------
+     0
+(1 row)
+
 select sequence_name,sequence_schema,sequence_catalog,start_value,minimum_value,maximum_value,increment from information_schema.sequences;
          sequence_name         | sequence_schema |  sequence_catalog  | start_value | minimum_value |    maximum_value    | increment 
 -------------------------------+-----------------+--------------------+-------------+---------------+---------------------+-----------
