@@ -2831,7 +2831,9 @@ VariableSetStmt:
 			SET set_rest
 				{
 					VariableSetStmt *n = $2;
-					n->is_local = false;
+					/* Keep plain SET TRANSACTION local. */
+					n->is_local = n->kind == VAR_SET_MULTI &&
+						strcmp(n->name, "TRANSACTION") == 0;
 					$$ = (Node *) n;
 				}
 			| SET LOCAL set_rest
