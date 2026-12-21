@@ -54,6 +54,8 @@
 #include "access/tupconvert.h"
 #include "access/tableam.h"
 #include "catalog/pg_type.h"
+#include "catalog/pg_proc.h"
+#include "catalog/objectaccess.h"
 #include "commands/typecmds.h"
 #include "commands/sequence.h"
 #include "executor/exec/execdebug.h"
@@ -1787,6 +1789,7 @@ static void init_fcache(
    aclresult = pg_proc_aclcheck(foid, definer, ACL_EXECUTE);
    if (aclresult != ACLCHECK_OK)
        aclcheck_error(aclresult, ACL_KIND_PROC, get_func_name(foid));
+   InvokeFunctionExecuteHook(foid);
 
    /*
     * Safety check on nargs.  Under normal circumstances this should never

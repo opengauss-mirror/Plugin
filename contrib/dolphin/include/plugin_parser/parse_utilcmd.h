@@ -70,8 +70,6 @@ typedef struct {
     Oid rel_coll_id;    /* relation collation oid */
 } CreateStmtContext;
 
-typedef enum TransformTableType { TRANSFORM_INVALID = 0, TRANSFORM_TO_HASHBUCKET, TRANSFORM_TO_NONHASHBUCKET} TransformTableType;
-
 extern void checkPartitionSynax(CreateStmt *stmt);
 extern Oid fill_relation_collation(const char* collate, int charset, List** options,
     Oid nsp_coll_oid = InvalidOid);
@@ -109,8 +107,7 @@ extern bool is_multi_nodegroup_createtbllike(PGXCSubCluster* subcluster, Oid oid
 extern char* getTmptableIndexName(const char* srcSchema, const char* srcIndex);
 
 extern IndexStmt* generateClonedIndexStmt(
-    CreateStmtContext* cxt, Relation source_idx, const AttrNumber* attmap, int attmap_length, Relation rel,
-    TransformTableType transformType);
+    CreateStmtContext* cxt, Relation source_idx, const AttrNumber* attmap, int attmap_length, Relation rel);
 #ifdef DOLPHIN
 extern Oid transform_default_collation(const char* collate, int charset, Oid def_coll_oid = InvalidOid,
     bool is_attr = false, bool ignore_check = true);

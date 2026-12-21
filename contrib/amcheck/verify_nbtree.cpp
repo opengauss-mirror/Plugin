@@ -450,12 +450,6 @@ static inline void btree_index_checkable(Relation rel)
                         errdetail("Indexes on partitioned tables are not supported.")));
     }
 
-    if (RelationIsCrossBucketIndex(rel) || RELATION_OWN_BUCKET(rel)) {
-        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        errmsg("cannot check index \"%s\"", RelationGetRelationName(rel)),
-                        errdetail("Indexes on hash bucket tables are not supported.")));
-    }
-
     if (RELATION_IS_OTHER_TEMP(rel)) {
         ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("cannot access temporary tables of other sessions"),
@@ -475,8 +469,7 @@ static inline void btree_index_checkable(Relation rel)
  */
 static inline void btree_heap_checkable(Relation heaprel, Relation indrel)
 {
-    if (RelationIsUstoreFormat(heaprel) || RelationIsColStore(heaprel) || RelationIsPartitioned(heaprel) ||
-        RELATION_OWN_BUCKET(heaprel)) {
+    if (RelationIsUstoreFormat(heaprel) || RelationIsColStore(heaprel) || RelationIsPartitioned(heaprel)) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("cannot check index \"%s\"", RelationGetRelationName(indrel)),
                         errdetail("Only indexes on non-partitioned astore tables are supported.")));

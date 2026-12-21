@@ -14,12 +14,12 @@
  *	  UID fields.
  *	- The visibility map has no all-frozen bit, so skip => 'all-frozen' never
  *	  skips a page.
- *	- Besides on-disk TOAST pointers, openGauss stores bucket, LOB and huge
+ *	- Besides on-disk TOAST pointers, openGauss stores LOB and huge
  *	  (>1GB) external pointers.  Their tags are validated, but only plain
  *	  on-disk TOAST pointers are reconciled with the TOAST table.
  *	- Row-compressed tuples (HEAP_COMPRESSED) are not decoded; only their
  *	  headers and visibility are checked.
- *	- UStore, column store, partitioned and hash bucket tables, and sequences
+ *	- UStore tables, column store tables, partitioned tables and sequences
  *	  (which openGauss stores in their own page format) are rejected.
  *
  * Portions Copyright (c) 2016-2024, PostgreSQL Global Development Group
@@ -417,10 +417,10 @@ Datum verify_heapam(PG_FUNCTION_ARGS)
                                   RelationGetRelationName(ctx.rel))));
     }
 
-    if (RelationIsPartitioned(ctx.rel) || RELATION_OWN_BUCKET(ctx.rel)) {
+    if (RelationIsPartitioned(ctx.rel)) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("cannot check relation \"%s\"", RelationGetRelationName(ctx.rel)),
-                        errdetail("Partitioned tables and hash bucket tables are not supported.")));
+                        errdetail("Partitioned tables are not supported.")));
     }
 
     /*
@@ -1464,7 +1464,7 @@ static bool check_tuple_attribute(HeapCheckContext *ctx)
 
         va_tag = VARTAG_EXTERNAL(tp + ctx->offset);
         base_tag = va_tag & 0x7f;
-        if (base_tag != VARTAG_ONDISK && base_tag != VARTAG_BUCKET && base_tag != VARTAG_LOB) {
+        if (base_tag != VARTAG_ONDISK && base_tag != VARTAG_LOB) {
             report_corruption(ctx, psprintf("toasted attribute has unexpected TOAST tag %u", va_tag));
             /* We can't know where the next attribute begins */
             return false;
@@ -1502,7 +1502,7 @@ static bool check_tuple_attribute(HeapCheckContext *ctx)
 
     /*
      * Only plain on-disk TOAST pointers are reconciled with the toast table.
-     * Bucket, LOB and huge pointers have a different layout or point
+     * LOB and huge pointers have a different layout or point
      * elsewhere.
      */
     if (VARTAG_EXTERNAL(attr) != VARTAG_ONDISK) {

@@ -417,13 +417,13 @@ hypo_index_store_parsetree(IndexStmt *node, const char *queryString)
     {
         Relation r = table_open(relid, NoLock);
         bool supported = RelationIsAstoreFormat(r) && RelationIsRowFormat(r) &&
-                         !RelationIsPartitioned(r) && !RELATION_OWN_BUCKET(r);
+                         !RelationIsPartitioned(r);
         table_close(r, NoLock);
         if (!supported)
             ereport(
                 ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                 errmsg("hypopg: only nonpartitioned, nonbucketed Astore tables are supported")));
+                 errmsg("hypopg: only nonpartitioned Astore row tables are supported")));
     }
     if (node->indexIncludingParams != NIL || node->excludeOpNames != NIL || node->isPartitioned ||
         node->isGlobal)

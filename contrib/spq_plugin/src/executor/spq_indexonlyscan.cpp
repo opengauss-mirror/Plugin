@@ -157,9 +157,6 @@ TupleTableSlot* SpqIndexOnlyNext(IndexOnlyScanState* node)
         if (!ExecGPIGetNextPartRelation(node, indexScan)) {
             continue;
         }
-        if (!ExecCBIFixHBktRel(scandesc, &node->ioss_VMBuffer)) {
-            continue;
-        }
 
         if (isUHeap) {
             /* ustore with multi-version ubtree only recheck IndexTuple when xs_recheck_itup is set */
@@ -181,8 +178,6 @@ TupleTableSlot* SpqIndexOnlyNext(IndexOnlyScanState* node)
             node->ioss_HeapFetches++;
             if (!IndexFetchSlot(indexScan, slot, isUHeap, &node->ss.ps.state->have_current_xact_date)) {
 #ifdef DEBUG_INPLACE
-                /* Now ustore does not support hash bucket table */
-                Assert(indexScan == scandesc);
                 /* Record whether the invisible heap tuple is all dead or not */
                 if (indexScan->kill_prior_tuple)
                     INPLACEHEAPSTAT_COUNT_INDEX_FETCH_TUPLE(INPLACEHEAP_TUPLE_INVISIBLE_ALL_DEAD);
@@ -193,7 +188,6 @@ TupleTableSlot* SpqIndexOnlyNext(IndexOnlyScanState* node)
             }
 
 #ifdef DEBUG_INPLACE
-            Assert(indexScan == scandesc);
             Assert(!indexScan->kill_prior_tuple);
             /* Record Heap Tuple is visible */
             INPLACEHEAPSTAT_COUNT_INDEX_FETCH_TUPLE(INPLACEHEAP_TUPLE_VISIBLE);

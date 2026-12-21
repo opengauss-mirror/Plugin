@@ -65,7 +65,6 @@ static TupleTableSlot* SpqBitmapHeapTblNext(BitmapHeapScanState* node)
     TBMHandler tbm_handler;
     TBMIterator* tbmiterator = NULL;
     TBMIterateResult* tbmres = NULL;
-    HBktTblScanDesc hpscan = NULL;
 
 #ifdef USE_PREFETCH
     TBMIterator* prefetch_iterator = NULL;
@@ -77,13 +76,7 @@ static TupleTableSlot* SpqBitmapHeapTblNext(BitmapHeapScanState* node)
      */
     econtext = node->ss.ps.ps_ExprContext;
     slot = node->ss.ss_ScanTupleSlot;
-    if (node->ss.ss_currentRelation != NULL && RelationIsPartitionedHashBucketTable(node->ss.ss_currentRelation)) {
-        Assert(node->ss.ss_currentScanDesc != NULL);
-        hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-        scan = (TableScanDesc)hpscan->currBktScan;
-    } else {
-        scan = GetTableScanDesc(node->ss.ss_currentScanDesc, node->ss.ss_currentRelation);
-    }
+    scan = GetTableScanDesc(node->ss.ss_currentScanDesc, node->ss.ss_currentRelation);
     tbm = node->tbm;
     tbmiterator = node->tbmiterator;
     tbmres = node->tbmres;
@@ -128,16 +121,6 @@ static TupleTableSlot* SpqBitmapHeapTblNext(BitmapHeapScanState* node)
 #endif
     }
 
-    /*
-     * Now tbm is not NULL, we have enough information to
-     * determine whether need to assign hpscan. Also need
-     * to make sure we are not scanning a virtual hashbucket
-     * table.
-     */
-    if (hpscan == NULL && tbm_is_crossbucket(tbm) && RELATION_OWN_BUCKET(node->ss.ss_currentScanDesc->rs_rd)) {
-        hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-    }
-
     for (;;) {
         /*
          * Get next page of results if needed
@@ -166,24 +149,12 @@ static TupleTableSlot* SpqBitmapHeapTblNext(BitmapHeapScanState* node)
             }
 #endif /* USE_PREFETCH */
 
-            int rc = TableScanBitmapNextTargetRel(scan, node);
-            if (rc != 0) {
-                /*
-                 * If the current partition is invalid,
-                 * the next page is directly processed.
-                 */
+            if (TableScanBitmapNextTargetRel(scan, node) != 0) {
                 tbmres = NULL;
 #ifdef USE_PREFETCH
-                if (rc == 1) {
-                    BitmapHeapPrefetchNext(node, scan, tbm, &prefetch_iterator);
-                }
+                BitmapHeapPrefetchNext(node, scan, tbm, &prefetch_iterator);
 #endif /* USE_PREFETCH */
                 continue;
-            }
-
-            /* update bucket scan */
-            if (hpscan != NULL && scan != hpscan->currBktScan) {
-                scan = hpscan->currBktScan;
             }
 
             /*
@@ -307,15 +278,6 @@ TableScanDesc add_spq_scan(BitmapHeapScanState* node, TableScanDesc scan) {
     return (TableScanDesc) scan;
 }
 
-static inline void InitSpqBitmapHeapScanNextMtd(BitmapHeapScanState* bmstate)
-{
-    if (RELATION_OWN_BUCKET(bmstate->ss.ss_currentRelation)) {
-        bmstate->ss.ScanNextMtd = (ExecScanAccessMtd)BitmapHbucketTblNext;
-        return;
-    }
-    bmstate->ss.ScanNextMtd = (ExecScanAccessMtd)SpqBitmapHeapTblNext;
-}
-
 /* ----------------------------------------------------------------
  *		ExecInitSpqBitmapHeapScan
  *
@@ -362,9 +324,6 @@ BitmapHeapScanState* ExecInitSpqBitmapHeapScan(SpqBitmapHeapScan* spqnode, EStat
     /* initialize Global partition index scan information */
     GPIScanInit(&scanstate->gpi_scan);
 
-    /* initialize cross-bucket index scan information */
-    cbi_scan_init(&scanstate->cbi_scan);
-
     /*
      * Miscellaneous initialization
      *
@@ -400,7 +359,7 @@ BitmapHeapScanState* ExecInitSpqBitmapHeapScan(SpqBitmapHeapScan* spqnode, EStat
     ExecInitResultTupleSlot(estate, &scanstate->ss.ps, currentRelation->rd_tam_ops);
     ExecInitScanTupleSlot(estate, &scanstate->ss, currentRelation->rd_tam_ops);
 
-    InitSpqBitmapHeapScanNextMtd(scanstate);
+    scanstate->ss.ScanNextMtd = (ExecScanAccessMtd)SpqBitmapHeapTblNext;
 
     /*
      * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
@@ -446,11 +405,11 @@ BitmapHeapScanState* ExecInitSpqBitmapHeapScan(SpqBitmapHeapScan* spqnode, EStat
 
                 if (IS_SPQ_EXECUTOR && scanstate->ss.ps.plan->spq_scan_partial){
                     scanstate->ss.ss_currentScanDesc = add_spq_scan(scanstate, scan_handler_tbl_beginscan_bm(
-                                                                                   partitiontrel, scanSnap, 0, NULL, &scanstate->ss));
+                                                                                   partitiontrel, scanSnap, 0, NULL));
                 }
                 else
                     scanstate->ss.ss_currentScanDesc =
-                        scan_handler_tbl_beginscan_bm(partitiontrel, scanSnap, 0, NULL, &scanstate->ss);
+                        scan_handler_tbl_beginscan_bm(partitiontrel, scanSnap, 0, NULL);
 
 
             }
@@ -459,11 +418,11 @@ BitmapHeapScanState* ExecInitSpqBitmapHeapScan(SpqBitmapHeapScan* spqnode, EStat
         if (!isUstoreRel) {
             if (IS_SPQ_EXECUTOR && scanstate->ss.ps.plan->spq_scan_partial) {
                 scanstate->ss.ss_currentScanDesc = add_spq_scan(scanstate, scan_handler_tbl_beginscan_bm(
-                                                                               currentRelation, scanSnap, 0, NULL, &scanstate->ss));
+                                                                               currentRelation, scanSnap, 0, NULL));
             }
             else
                 scanstate->ss.ss_currentScanDesc =
-                    scan_handler_tbl_beginscan_bm(currentRelation, scanSnap, 0, NULL, &scanstate->ss);
+                    scan_handler_tbl_beginscan_bm(currentRelation, scanSnap, 0, NULL);
         } else {
             /*
              * Verify if a DDL operation that froze all tuples in the relation

@@ -122,12 +122,9 @@ TupleTableSlot* SpqIndexNext(IndexScanState* node)
                 break;
             }
         } else {
-            if ((tuple = scan_handler_idx_getnext(scandesc, direction, InvalidOid, InvalidBktId,
-                                                  &node->ss.ps.state->have_current_xact_date)) == NULL) {
+            if ((tuple = scan_handler_idx_getnext(scandesc, direction, &estate->have_current_xact_date)) == NULL) {
                 break;
             }
-            /* Update indexScan, because hashbucket may switch current index in scan_handler_idx_getnext */
-            indexScan = GetIndexScanDesc(scandesc);
             /*
              * Store the scanned tuple in the scan tuple slot of the scan state.
              * Note: we pass 'false' because tuples returned by amgetnext are

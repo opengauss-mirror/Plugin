@@ -5371,7 +5371,6 @@ double get_variable_numdistinct(VariableStatData* vardata, bool* isdefault, bool
     if (ENABLE_SQL_BETA_FEATURE(JOIN_SEL_WITH_CAST_FUNC) && !HeapTupleIsValid(vardata->statsTuple) &&
         stadistinct == 0.0) {
         stadistinct = GetExprNumDistinctRouter(vardata, adjust_rows, eType, isJoinVar);
-
         if (stadistinct > 0.0) {
             ereport(DEBUG2, (errmodule(MOD_OPT),
                 errmsg("[Get Variable Distinct]: direct distinct is %.0lf by router, early return", stadistinct)));
@@ -5639,7 +5638,7 @@ static bool get_actual_variable_range(PlannerInfo* root, VariableStatData* varda
     rte = root->simple_rte_array[rel->relid];
     Assert(rte->rtekind == RTE_RELATION);
 
-    if (rte->ispartrel || rte->relhasbucket)
+    if (rte->ispartrel)
         return false;
 
     /* Search through the indexes to see if any match our problem */
@@ -7648,14 +7647,12 @@ static bool gincost_pattern(IndexOptInfo* index, int indexcol, Oid clause_op, Da
                         get_rel_name(index->indexoid)))));
     }
 
-    OidFunctionCall7(extractProcOid,
-        query,
-        PointerGetDatum(&nentries),
-        UInt16GetDatum(strategy_op),
-        PointerGetDatum(&partial_matches),
-        PointerGetDatum(&extra_data),
-        PointerGetDatum(&nullFlags),
-        PointerGetDatum(&searchMode));
+    /* pg_trgm regex extraction needs the same collation during planning and scanning. */
+    OidFunctionCall7Coll(
+        extractProcOid,
+        OidIsValid(index->indexcollations[indexcol]) ? index->indexcollations[indexcol] : DEFAULT_COLLATION_OID, query,
+        PointerGetDatum(&nentries), UInt16GetDatum(strategy_op), PointerGetDatum(&partial_matches),
+        PointerGetDatum(&extra_data), PointerGetDatum(&nullFlags), PointerGetDatum(&searchMode));
 
     if (nentries <= 0 && searchMode == GIN_SEARCH_MODE_DEFAULT) {
         /* No match is possible */
@@ -8832,7 +8829,6 @@ void set_noanalyze_rellist(Oid relid, AttrNumber attid)
      * so only check the statistics of foreign table. do not check column statistic.
      */
     Relation rel = relation_open(relid, AccessShareLock);
-
     if ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind || RELKIND_STREAM == rel->rd_rel->relkind)
         && isSpecifiedSrvTypeFromRelId(relid, OBS_SERVER)) {
         isOBSFt = true;

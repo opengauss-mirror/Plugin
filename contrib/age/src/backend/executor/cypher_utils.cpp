@@ -527,7 +527,7 @@ HeapTuple insert_entity_tuple_cid(ResultRelInfo *resultRelInfo,
     // Insert index entries for the tuple
     if (resultRelInfo->ri_NumIndices > 0)
         ExecInsertIndexTuples(elemTupleSlot, &(tuple->t_self), estate,
-            NULL, NULL, InvalidBktId, NULL, NULL);
+            NULL, NULL, NULL, NULL);
 
     return tuple;
 }

@@ -452,7 +452,7 @@ static void tsm_check_relation(Relation rel)
     StdRdOptions *opts = (StdRdOptions *) rel->rd_options;
     if (!RelationIsRelation(rel) || !RelationIsRowFormat(rel) ||
         !RelationIsAstoreFormat(rel) || !RelationIsNonpartitioned(rel) ||
-        RelationIsSegmentTable(rel) || RELATION_OWN_BUCKET(rel) ||
+        RelationIsSegmentTable(rel) ||
         RelationIsInternal(rel) || rel->rd_rel->relhassubclass ||
         rel->rd_rel->relpersistence != RELPERSISTENCE_PERMANENT ||
         rel->rd_rel->relcmprs > REL_CMPRS_PAGE_PLAIN || RelationisEncryptEnable(rel) ||
