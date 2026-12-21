@@ -551,7 +551,7 @@ create table t2(col time('1'));
 drop table t1;
 drop table t2;
 
-select * from func_test2 order by 1, 2;
+select * from func_test2 order by functionName collate "C", result collate "C";
 
 -- 单独select边界测试
 select subtime('838:59:59', '-25:00');
@@ -576,7 +576,7 @@ insert into func_test2(functionName, result) values('subtime(-8385959, ''1:00:00
 insert into func_test2(functionName, result) values('subtime(B''0'',B''1'')', subtime(B'0',B'1'));
 insert into func_test2(functionName, result) values('TIMEDIFF(B''101'', B''101'')', TIMEDIFF(B'101', B'101'));
 insert into func_test2(functionName, result) values('TIME(B''1'')', TIME(B'1'));
-select * from func_test2 order by functionName;
+select * from func_test2 order by functionName collate "C";
 
 set dolphin.b_compatibility_mode=on;
 set b_format_behavior_compat_options='enable_set_variables,enable_multi_charset';

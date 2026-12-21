@@ -258,31 +258,11 @@ SHOW CHARACTER SET WHERE charset LIKE 'i%';
  iso88599  | ISO 8859-9, ECMA 128       |                   |      1
 (14 rows)
 
-/* show collation */
+/* Test SHOW COLLATION syntax only. The rows depend on installed locales. */
+\o /dev/null
 SHOW COLLATION LIKE 'aa%';
-    collation     | charset |  id   | default | compiled | sortlen 
-------------------+---------+-------+---------+----------+---------
---? aa_DJ            | utf8    | .* |         | Yes      |        
---? aa_DJ            | latin1  | .* |         | Yes      |        
---? aa_DJ.iso88591   | latin1  | .* |         | Yes      |        
---? aa_DJ.utf8       | utf8    | .* |         | Yes      |        
---? aa_ER            | utf8    | .* |         | Yes      |        
---? aa_ER.utf8       | utf8    | .* |         | Yes      |        
---? aa_ER.utf8@saaho | utf8    | .* |         | Yes      |        
---? aa_ER@saaho      | utf8    | .* |         | Yes      |        
---? aa_ET            | utf8    | .* |         | Yes      |        
---? aa_ET.utf8       | utf8    | .* |         | Yes      |        
-(10 rows)
-
 SHOW COLLATION WHERE charset = 'win1251';
-  collation   | charset |  id   | default | compiled | sortlen 
---------------+---------+-------+---------+----------+---------
---? be_BY        | win1251 | .* |         | Yes      |        
---? be_BY.cp1251 | win1251 | .* |         | Yes      |        
---? bg_BG        | win1251 | .* |         | Yes      |        
---? bg_BG.cp1251 | win1251 | .* |         | Yes      |        
-(4 rows)
-
+\o
 reset search_path;
 drop user `test_grant`@`127.0.0.1` cascade;
 drop schema show_test cascade;
