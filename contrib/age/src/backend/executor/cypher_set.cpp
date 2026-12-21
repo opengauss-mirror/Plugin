@@ -218,7 +218,7 @@ static bool update_entity_tuple(EState *estate, ResultRelInfo *resultRelInfo,
             /* index entries for the new version */
             if (resultRelInfo->ri_NumIndices > 0)
                 ExecInsertIndexTuples(slot, &new_tuple->t_self, estate,
-                                      NULL, NULL, InvalidBktId, NULL, NULL);
+                                      NULL, NULL, NULL, NULL);
             updated = true;
             break;
         case TM_SelfModified:

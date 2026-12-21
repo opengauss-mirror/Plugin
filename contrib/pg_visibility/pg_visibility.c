@@ -758,9 +758,9 @@ check_relation_relkind(Relation rel)
     if ((kind != RELKIND_RELATION && kind != RELKIND_TOASTVALUE && kind != RELKIND_MATVIEW) || RelationIsPartitioned(rel))
         ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg("relation \"%s\" has no directly addressable heap visibility map", RelationGetRelationName(rel))));
-    if (RelationIsUstoreFormat(rel) || RelationIsColStore(rel) || RelationIsSegmentTable(rel) || RELATION_OWN_BUCKET(rel))
+    if (RelationIsUstoreFormat(rel) || RelationIsColStore(rel) || RelationIsSegmentTable(rel))
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-            errmsg("pg_visibility requires a non-bucket, non-segment Astore row table"),
+            errmsg("pg_visibility requires a non-segment Astore row table"),
             errdetail("Ustore and column stores do not maintain the PostgreSQL heap visibility map.")));
     if (RELATION_IS_OTHER_TEMP(rel))
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),

@@ -229,7 +229,7 @@ SELECT * FROM verify_heapam('test_partitioned',
 							startblock := NULL,
 							endblock := NULL);
 ERROR:  cannot check relation "test_partitioned"
-DETAIL:  Partitioned tables and hash bucket tables are not supported.
+DETAIL:  Partitioned tables are not supported.
 -- Check that UStore and column store tables are rejected
 CREATE TABLE test_ustore (a int) WITH (storage_type = ustore);
 SELECT * FROM verify_heapam('test_ustore');

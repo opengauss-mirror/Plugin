@@ -5842,12 +5842,7 @@ alter_table_cmd:
 				}
 			| ADD_P TABLE dolphin_qualified_name
 				{
-					AlterTableCmd *n = makeNode(AlterTableCmd);
-					AddTableIntoCBIState *s = makeNode(AddTableIntoCBIState);
-					s->relation = $3;
-					n->def = (Node *)s;
-					n->subtype = AT_AddIntoCBI;
-					$$ = (Node *)n;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> {SET DEFAULT <expr>|DROP DEFAULT} */
 			| ALTER opt_column DolphinColColId alter_column_default
@@ -44083,8 +44078,6 @@ makeRangeVarFromAnyName(List *names, int position, core_yyscan_t yyscanner)
 	r->relpersistence = RELPERSISTENCE_PERMANENT;
 	r->location = position;
 	r->ispartition = false;
-	r->isbucket = false;
-	r->buckets = NIL;
 
 	return r;
 }

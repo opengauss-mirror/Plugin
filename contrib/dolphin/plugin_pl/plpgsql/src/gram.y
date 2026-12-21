@@ -13607,8 +13607,6 @@ static RangeVar* createRangeVarForCompositeType(char* schamaName, char* typname)
     r->relpersistence = RELPERSISTENCE_PERMANENT;
     r->location = -1;
     r->ispartition = false;
-    r->isbucket = false;
-    r->buckets = NIL;
     return r;
 }
 
@@ -13930,8 +13928,6 @@ static Oid plpgsql_build_package_record_type(const char* typname, List* list, bo
         r->relpersistence = RELPERSISTENCE_PERMANENT;
         r->location = -1;
         r->ispartition = false;
-        r->isbucket = false;
-        r->buckets = NIL;
 
         List* codeflist = NULL;
         ListCell* cell = NULL;

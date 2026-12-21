@@ -498,7 +498,6 @@ extern void HeapAddToBulk(CopyFromBulk bulk, Tuple tup, bool needCopy);
 // from trigger.cpp to make u_sess->tri_cxt.afterTriggers->query_depth visible in copy.cpp
 typedef struct ReplaceData {
     Relation targetRel;
-    int2 bucketid;
     int uniqueCount;
     bool has_before_statement_delete_trigger;
     Partition partition;
@@ -593,10 +592,10 @@ typedef struct AfterTriggersData {
 
 extern void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_options,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    HeapTuple* bufferedTuples, Partition partition, int2 bucketId);
+    HeapTuple* bufferedTuples, Partition partition);
 extern void UHeapCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    UHeapTuple* bufferedTuples, Partition partition, int2 bucketId);
+    UHeapTuple* bufferedTuples, Partition partition);
 
 
 extern void CheckCopyWhenExprOptions(LoadWhenExpr *when);

@@ -62,7 +62,6 @@ non-superuser run them.
 | UStore B-Tree index | no, use the built-in `gs_index_verify()` |
 | UStore tables, column store tables, sequences | no |
 | partitioned tables / local and global partitioned indexes | no |
-| hash bucket tables | no |
 | hash, gin, gist, spgist, brin indexes | no |
 
 Differences from PostgreSQL:
@@ -72,7 +71,7 @@ Differences from PostgreSQL:
   is rejected for them, the same as for pre-v4 indexes in PostgreSQL.
 * The visibility map has no all-frozen bit: `skip => 'all-frozen'` is accepted for
   compatibility but never skips a page, and a NOTICE says so.
-* Only on-disk TOAST pointers are reconciled with the TOAST table. Bucket, LOB and
+* Only on-disk TOAST pointers are reconciled with the TOAST table. LOB and
   huge TOAST pointers are recognized but not followed. Attributes of compressed heap
   tuples (`HEAP_COMPRESSED`) are not walked.
 * Multixact IDs are only checked against `relminmxid` and the next multixact ID.
