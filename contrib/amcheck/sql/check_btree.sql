@@ -191,6 +191,92 @@ SELECT bt_index_check('varlena_bug_idx', true);
 SELECT bt_index_parent_check('pg_class_oid_index', true);
 SELECT bt_index_parent_check('pg_class_oid_index', true, true);
 
+-- Repeated leading keys force comparisons on the descending and nullable keys.
+CREATE TABLE bttest_order (
+    id int NOT NULL,
+    grp int NOT NULL,
+    score int,
+    active boolean NOT NULL
+) WITH (storage_type = astore);
+INSERT INTO bttest_order
+    SELECT i, i % 17, CASE WHEN i % 5 <> 0 THEN i % 31 END, i % 2 = 0
+    FROM generate_series(1, 12000) i;
+CREATE INDEX bttest_desc ON bttest_order (score DESC NULLS LAST);
+CREATE INDEX bttest_mixed ON bttest_order
+    (grp ASC, score DESC NULLS FIRST, id ASC);
+SELECT bt_index_check('bttest_desc', true);
+SELECT bt_index_parent_check('bttest_desc', true, true);
+SELECT bt_index_check('bttest_mixed', true);
+SELECT bt_index_parent_check('bttest_mixed', true, true);
+
+-- Move entries across both ends of the NULL sort boundary after the build.
+UPDATE bttest_order SET score = -id WHERE score IS NULL;
+UPDATE bttest_order SET score = NULL WHERE id % 7 = 0;
+SELECT count(*), count(score) FROM bttest_order;
+SELECT bt_index_parent_check('bttest_desc', true, true);
+SELECT bt_index_parent_check('bttest_mixed', true, true);
+
+-- Change predicate membership independently of the indexed values.
+CREATE INDEX bttest_active ON bttest_order (id) WHERE active;
+CREATE INDEX bttest_expr ON bttest_order ((abs(score)), grp);
+SELECT bt_index_check('bttest_active', true);
+SELECT bt_index_check('bttest_expr', true);
+UPDATE bttest_order SET active = true WHERE id % 4 = 1;
+SELECT count(*) FROM bttest_order WHERE active;
+SELECT bt_index_parent_check('bttest_active', true, true);
+UPDATE bttest_order SET active = false WHERE id % 4 = 2;
+SELECT count(*) FROM bttest_order WHERE active;
+SELECT bt_index_parent_check('bttest_active', true, true);
+
+-- The expression changes for existing keys and for formerly NULL keys.
+UPDATE bttest_order SET score = -id - 100 WHERE id % 3 = 0;
+SELECT bt_index_check('bttest_expr', true);
+SELECT bt_index_parent_check('bttest_expr', true, true);
+VACUUM bttest_order;
+SELECT bt_index_check('bttest_active', true);
+SELECT bt_index_check('bttest_expr', true);
+
+-- Exercise the same name with a different predicate after rebuilding.
+REINDEX INDEX bttest_active;
+SELECT bt_index_parent_check('bttest_active', true, true);
+DROP INDEX bttest_active;
+CREATE INDEX bttest_active ON bttest_order (id DESC) WHERE NOT active;
+SELECT count(*) FROM bttest_order WHERE NOT active;
+SELECT bt_index_parent_check('bttest_active', true, true);
+DROP TABLE bttest_order;
+
+-- Identical non-NULL prefixes are legal when the last key is NULL.
+CREATE TABLE bttest_versions (grp int, seq int, suffix int)
+    WITH (storage_type = astore);
+INSERT INTO bttest_versions
+    SELECT i % 13, i % 37, i FROM generate_series(1, 10000) i;
+INSERT INTO bttest_versions
+    SELECT i % 13, i % 37, NULL FROM generate_series(1, 2000) i;
+CREATE UNIQUE INDEX bttest_versions_idx ON bttest_versions
+    (grp, seq DESC, suffix NULLS FIRST);
+SELECT bt_index_check('bttest_versions_idx', true, true);
+SELECT bt_index_parent_check('bttest_versions_idx', true, true, true);
+
+-- Reusing an aborted key must not look like a live duplicate.
+BEGIN;
+UPDATE bttest_versions SET suffix = -suffix WHERE suffix BETWEEN 1 AND 500;
+DELETE FROM bttest_versions WHERE suffix BETWEEN 501 AND 1000;
+SELECT count(*), min(suffix), sum(suffix) FROM bttest_versions;
+ROLLBACK;
+SELECT count(*), min(suffix), sum(suffix) FROM bttest_versions;
+SELECT bt_index_check('bttest_versions_idx', true, true);
+UPDATE bttest_versions SET suffix = -suffix WHERE suffix BETWEEN 1 AND 500;
+DELETE FROM bttest_versions WHERE suffix BETWEEN 501 AND 1000;
+SELECT count(*), min(suffix), sum(suffix) FROM bttest_versions;
+SELECT bt_index_parent_check('bttest_versions_idx', true, true, true);
+VACUUM bttest_versions;
+SELECT bt_index_check('bttest_versions_idx', true, true);
+REINDEX INDEX bttest_versions_idx;
+SELECT count(*), min(suffix), sum(suffix) FROM bttest_versions;
+SELECT bt_index_check('bttest_versions_idx', true, true);
+SELECT bt_index_parent_check('bttest_versions_idx', true, true, true);
+DROP TABLE bttest_versions;
+
 -- cleanup
 DROP TABLE bttest_a;
 DROP TABLE bttest_b;
