@@ -24,5 +24,7 @@ build-kernel/%.control: %.control
 	@$(MKDIR_P) $(dir $@)
 	sed '/^trusted[[:space:]]*=/d' $< > $@
 
-install:
+install: install-extra
+.PHONY: install-extra
+install-extra: installdirs
 	$(INSTALL_DATA) LICENSE '$(DESTDIR)$(datadir)/extension/pgaudit.LICENSE'

@@ -39,10 +39,14 @@ build-kernel/pg_repack--1.5.2.sql: lib/pg_repack.sql.in lib/opengauss.sql
 	@$(MKDIR_P) $(dir $@)
 	sed 's/REPACK_VERSION/1.5.2/g' lib/pg_repack.sql.in > $@
 	cat lib/opengauss.sql >> $@
-install:
+install: install-client
+.PHONY: install-client clean-client uninstall-client
+install-client: build-kernel/pg_repack
 	$(MKDIR_P) '$(DESTDIR)$(bindir)'
 	$(INSTALL_PROGRAM) build-kernel/pg_repack '$(DESTDIR)$(bindir)/pg_repack'
-clean:
+clean: clean-client
+clean-client:
 	rm -f $(client_objects)
-uninstall:
+uninstall: uninstall-client
+uninstall-client:
 	rm -f '$(DESTDIR)$(bindir)/pg_repack'

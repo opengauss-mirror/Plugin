@@ -37,5 +37,7 @@ build-kernel/address_standardizer--3.3.7.sql: address_standardizer_types.sql.in 
 build-kernel/address_standardizer_data_us--3.3.7.sql: us_lex.sql us_gaz.sql us_rules.sql sql_bits/address_standardizer_data_us_mark_editable_objects.sql.in
 	@$(MKDIR_P) $(dir $@)
 	cat $^ > $@
-install:
+install: install-extra
+.PHONY: install-extra
+install-extra: installdirs
 	$(INSTALL_DATA) COPYING '$(DESTDIR)$(datadir)/extension/address_standardizer.COPYING'
