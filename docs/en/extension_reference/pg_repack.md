@@ -12,6 +12,7 @@ pg_repack reclaims bloat by rewriting tables and indexes, version 1.5.2. It cons
 - UStore, partitioned or column-store tables, segment/bucket storage, temporary or UNLOGGED tables, encryption, ledger tables, compression, inheritance parent tables, OIDs/UIDs, materialized-view logs, and non-B-tree/INCLUDE indexes are unsupported.
 - Initialization and the final swap still require brief exclusive locks; repacking is not completely lock-free.
 - Reserve extra disk space for shadow tables, indexes, and incremental logs. Heavy write loads can prolong catch-up.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

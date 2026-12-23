@@ -12,6 +12,7 @@ tsm_system_time provides random block sampling with a millisecond budget, extens
 - REPEATABLE, system columns, and FOR UPDATE on sampling results are unsupported.
 - The budget covers sampling and is checked at block boundaries; processing one block may overrun it. Outer expressions, sorting, and client fetch time are excluded.
 - Function Scan materializes results and may spill to temporary files. Block sampling does not guarantee independent, equal-probability row selection.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

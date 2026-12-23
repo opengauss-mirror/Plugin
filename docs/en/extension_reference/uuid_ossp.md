@@ -11,8 +11,17 @@ uuid-ossp provides UUID generators and standard namespace constants, extension v
 - v3/v5 use the original encoded name bytes without case or Unicode normalization. They do not protect secrets.
 - Random UUIDs do not replace database uniqueness constraints.
 - A compatibility mode converts empty strings to NULL by default; strict functions therefore return NULL.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
+
+Before building `uuid-ossp` on openEuler, run the following command as root to install the `libuuid` development files.
+
+```bash
+yum install -y util-linux-devel
+```
+
+The server running the extension requires the `libuuid` runtime library (`libuuid.so.1`) with support for the MD5 and SHA-1 UUID functions. Most openEuler installations already include this library.
 
 Follow the [openGauss build guide](https://atomgit.com/opengauss/openGauss-server/blob/master/README.en.md#compilation) to prepare an openGauss source tree that has been built using configure/Make.
 
@@ -21,8 +30,6 @@ Place `contrib/uuid-ossp` from the [Plugin repository](https://atomgit.com/openg
 ```bash
 make -C contrib/uuid-ossp all install
 ```
-
-Requires libuuid development files and runtime libraries with MD5/SHA-1 UUID interfaces.
 
 Run the following statements in the target database:
 

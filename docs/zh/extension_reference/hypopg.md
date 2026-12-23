@@ -12,6 +12,7 @@ hypopg 在当前会话中登记假想索引，使 EXPLAIN 可以评估索引存�
 - 仅普通 EXPLAIN 使用假想索引；实际 SELECT、EXECUTE 和 EXPLAIN ANALYZE 使用真实可执行计划。
 - 唯一假想索引不会为真实写入提供唯一性约束。
 - openGauss 有同名内置函数，必须通过扩展 schema 限定名称。本页统一使用 hypo。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -49,12 +50,35 @@ CREATE EXTENSION hypopg WITH SCHEMA hypo;
 | hypopg_hidden_indexes()、hypopg_hidden_indexes 视图 | 查询隐藏索引 |
 | hypopg_check_query(text) | 解析并校验供 index_advisor 使用的单条查询 |
 
-| 参数 | 说明 |
-|---|---|
-| hypopg.enabled | 控制假想索引是否参与规划 |
-| hypopg.use_real_oids | 控制假想索引标识分配方式，不表示创建物理索引 |
-
 假想与隐藏状态按会话隔离。存在这些状态时，EXPLAIN 前后会使会话缓存计划失效，保留预备语句定义，使其后续执行重新规划。
+
+## GUC 参数
+
+### hypopg.enabled
+
+**参数说明**：控制 `EXPLAIN` 生成执行计划时是否考虑当前会话的假想索引和隐藏索引设置。
+
+该参数属于USERSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示规划器考虑当前会话的假想索引和隐藏索引设置。
+- off表示规划器忽略这两类设置。
+
+**默认值**：on
+
+### hypopg.use_real_oids
+
+**参数说明**：控制是否使用系统分配的 OID 标识假想索引。启用后仍只创建假想索引，不分配物理索引存储。
+
+该参数属于USERSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示使用系统分配的 OID。
+- off表示使用插件生成的模拟 OID。
+
+**默认值**：off
 
 ## 使用示例
 

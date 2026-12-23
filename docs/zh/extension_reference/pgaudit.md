@@ -11,6 +11,7 @@ pgaudit 将会话和对象访问行为输出为结构化审计日志，扩展版
 - 一次请求包含多条 SQL 时，审计文本可能包含整个请求字符串，不保证只截取当前子语句。
 - 插件不增加数据库本身不支持的 SQL 语法，也不提供内建审计结果表。
 - SQL 和参数日志可能包含敏感数据，需控制输出范围、查阅权限及保留时间。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -51,27 +52,144 @@ CREATE EXTENSION pgaudit;
 | DDL | 对象定义操作 |
 | MISC、MISC_SET | 其他适用操作及 SET 类语句 |
 
-pgaudit.log 可设为 none、all 或逗号分隔的类别，支持排除类别。SESSION 审计由类别选择，OBJECT 审计根据 pgaudit.role 所指定角色持有的表/列权限选择对象。
-
-### 参数
-
-以下参数由有权限的管理员设置，也可按角色配置。
-
-| 参数 | 说明 |
-|---|---|
-| pgaudit.log | 会话审计类别，默认 none |
-| pgaudit.role | 用于选择对象审计范围的角色 |
-| pgaudit.log_catalog | 是否包含相关系统目录访问 |
-| pgaudit.log_relation | 是否按关系展开日志 |
-| pgaudit.log_statement | 是否输出 SQL 文本 |
-| pgaudit.log_statement_once | 相同语句是否只输出一次文本 |
-| pgaudit.log_parameter | 是否输出绑定参数 |
-| pgaudit.log_parameter_max_size | 参数输出大小上限 |
-| pgaudit.log_rows | 是否记录处理行数 |
-| pgaudit.log_client | 是否同时向客户端输出，通常保持 off |
-| pgaudit.log_level | 客户端输出启用时使用的消息级别 |
+### 日志格式
 
 审计记录带 AUDIT 前缀，字段包括 SESSION/OBJECT、语句/子语句编号、类别、命令、对象类型与名称、SQL、参数以及可选行数。CSV 字段可能包含引号和逗号，分析程序应按 CSV 规则解析。
+
+## GUC 参数
+
+管理员可以按会话或角色配置以下审计参数。
+
+### pgaudit.log
+
+**参数说明**：指定会话审计记录的语句类别。`none` 关闭会话审计，`all` 选择全部类别。对象审计的范围由 `pgaudit.role` 决定。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，可使用 `none`、`all` 或用逗号分隔的类别列表。类别包括 `read`、`write`、`function`、`role`、`ddl`、`misc` 和 `misc_set`。在类别名前加 `-` 可排除该类别。
+
+**默认值**：`none`
+
+### pgaudit.role
+
+**参数说明**：指定对象审计使用的角色。插件根据该角色拥有的表级和列级权限确定审计对象。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，数据库角色名或空字符串。空字符串表示未指定审计角色。
+
+**默认值**：空字符串（`''`）。
+
+### pgaudit.log_catalog
+
+**参数说明**：控制会话审计是否记录仅访问系统目录的语句。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示记录符合审计条件且仅访问系统目录的语句。
+- off表示忽略仅访问系统目录的语句，同时访问用户表的语句仍按审计类别处理。
+
+**默认值**：on
+
+### pgaudit.log_client
+
+**参数说明**：控制是否在写入服务器日志的同时向客户端发送审计消息。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示同时向客户端发送审计消息。
+- off表示不向客户端发送审计消息。
+
+**默认值**：off
+
+### pgaudit.log_level
+
+**参数说明**：指定 `pgaudit.log_client` 开启时审计消息的级别。关闭客户端输出时，消息级别固定为 `LOG`。`debug` 等同于 `debug2`。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，`debug5`、`debug4`、`debug3`、`debug2`、`debug1`、`debug`、`info`、`notice`、`warning`、`log`。
+
+**默认值**：`log`
+
+### pgaudit.log_parameter
+
+**参数说明**：控制是否在审计日志中记录 SQL 语句的绑定参数值。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示在 `pgaudit.log_statement` 开启时记录绑定参数值。
+- off表示不记录绑定参数值。
+
+**默认值**：off
+
+### pgaudit.log_parameter_max_size
+
+**参数说明**：限制审计日志中单个变长绑定参数的长度，按字节计。`0` 表示不限制长度。超过上限时，插件用占位符代替整个参数值。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：整型，`0`～`1073741823` 字节。
+
+**默认值**：`0`
+
+### pgaudit.log_relation
+
+**参数说明**：控制会话审计是否为读写语句涉及的每个关系分别生成一条审计记录。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示为语句涉及的每个关系分别生成一条会话审计记录。
+- off表示按语句生成会话审计记录。
+
+**默认值**：off
+
+### pgaudit.log_rows
+
+**参数说明**：控制审计记录是否包含语句返回或影响的行数。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示记录语句返回或影响的行数。
+- off表示不记录行数。
+
+**默认值**：off
+
+### pgaudit.log_statement
+
+**参数说明**：控制审计记录是否包含 SQL 文本和绑定参数值。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示记录 SQL 文本，是否记录绑定参数值由 `pgaudit.log_parameter` 决定。
+- off表示不记录 SQL 文本和绑定参数值。
+
+**默认值**：on
+
+### pgaudit.log_statement_once
+
+**参数说明**：控制同一语句编号和子语句编号对应的多条审计记录是否只输出一次 SQL 文本和参数。此参数仅影响已启用的日志内容。
+
+该参数属于SUSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示仅在第一条审计记录中输出 SQL 文本和参数。
+- off表示在每条审计记录中重复输出 SQL 文本和参数。
+
+**默认值**：off
 
 ## 使用示例
 

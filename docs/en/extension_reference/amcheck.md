@@ -14,6 +14,7 @@ amcheck checks structural and data consistency of Astore tables and B-tree index
 - TOAST checks follow ordinary on-disk pointers, not bucket, LOB, or huge pointers. Row-compressed tuples receive page and tuple-header checks without field-by-field decompression.
 - UNLOGGED objects are skipped during recovery; parent/child checks are subject to recovery restrictions on ShareLock.
 - All functions revoke PUBLIC execution by default. Grant EXECUTE to selected roles as needed. Once execution is granted, the target table's SELECT privilege is not additionally checked.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

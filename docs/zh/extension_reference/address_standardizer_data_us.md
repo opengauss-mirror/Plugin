@@ -11,8 +11,17 @@ address_standardizer_data_us 为地址标准化提供美国词典、地名和规
 - 可在创建时选择 schema；安装后不支持整体 ALTER EXTENSION SET SCHEMA，原因是当前内核的序列迁移限制。
 - 卸载会删除词典表及其中的用户自定义行，应先备份。
 - A 模式创建和使用前需保留空字符串语义，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
+
+本扩展为 SQL 数据包，与 [address_standardizer](address_standardizer.md) 共用源码目录。若已编译并安装该目录中的扩展文件，可直接执行下方的 `CREATE EXTENSION` 语句。
+
+在 openEuler 上编译 `address_standardizer` 前，请以 root 用户执行以下命令，安装 PCRE2 8 位库的开发文件。
+
+```bash
+yum install -y pcre2-devel
+```
 
 参考 [openGauss 编译指南](https://atomgit.com/opengauss/openGauss-server#编译)，准备已使用 configure/Make 方式完成编译的 openGauss 源码树。
 
@@ -22,7 +31,7 @@ address_standardizer_data_us 为地址标准化提供美国词典、地名和规
 make -C contrib/address_standardizer all install
 ```
 
-本扩展为 SQL 数据包，与 [address_standardizer](address_standardizer.md) 共用源码目录。编译需 PCRE2 8-bit 开发文件，上述命令会同时安装两个扩展的文件；已构建安装该目录时无需重复构建，使用时分别创建所需扩展。
+上述命令会同时安装两个扩展的文件，使用时分别创建所需扩展。
 
 在目标数据库执行以下语句：
 

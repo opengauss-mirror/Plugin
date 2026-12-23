@@ -11,6 +11,7 @@ supabase_vault 通过认证加密保存密码、令牌等秘密，并为授权�
 - 解密视图采用对象级授权，不提供按行密钥隔离；获得完整解密授权的用户可以读取视图中的秘密。
 - key_id 参数保留上游兼容行为，不提供完整的 pgsodium 密钥管理能力。
 - A 模式创建扩展及调用时需保留空字符串语义，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -65,6 +66,18 @@ vault.getkey_script = '/path/to/vault-key/getkey.sh'
 ```sql
 CREATE EXTENSION supabase_vault;
 ```
+
+## GUC 参数
+
+### vault.getkey_script
+
+**参数说明**：指定获取根密钥的程序。实例启动时，插件检查程序的执行权限、退出状态和输出，读取 32 字节的根密钥。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，数据库服务账号可执行的程序路径。程序必须成功退出，并向标准输出写出 64 个十六进制字符，末尾可带一个换行符。
+
+**默认值**：数据库共享文件目录下的 `extension/pgsodium_getkey`。
 
 ## 接口参考
 

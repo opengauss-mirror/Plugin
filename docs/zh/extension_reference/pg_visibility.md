@@ -13,6 +13,7 @@ pg_visibility 查询和核对可见性映射（VM）与堆页头标记，帮助�
 - pg_check_visible 仅支持主节点，不是通用数据损坏检查器。
 - 清空 VM 是非事务物理操作，不随 SQL 回滚恢复；它不删除堆数据。
 - 全部函数默认撤销 PUBLIC 执行权限，管理员可按需授权，不自动创建预定义监控角色。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

@@ -11,6 +11,7 @@ pg_cron 在数据库中登记周期 SQL 任务，由后台调度并记录运行�
 - 后台 worker 模式不支持任务内部显式事务控制。
 - 同一任务串行运行，前一次未结束时后续触发等待；不同任务受总并发数和可用 worker 资源限制。
 - 仅在主节点正常可写运行状态下启动调度；任务登记成功不表示 SQL 已成功执行。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -68,22 +69,136 @@ CREATE EXTENSION pg_cron;
 | @hourly、@daily/@midnight、@weekly、@monthly、@yearly/@annually | 常用周期简写 |
 | @reboot、@restart | 调度器启动时触发 |
 
-### 主要参数
-
-| 参数 | 说明 |
-|---|---|
-| cron.database_name | 元数据库，默认 postgres；重启生效 |
-| cron.timezone | 日历时区，默认 GMT；重启生效 |
-| cron.use_background_workers | 默认 on；off 时改为 libpq 连接执行；重启生效 |
-| cron.host | libpq 模式连接地址，后台 worker 模式忽略；重启生效 |
-| cron.launcher_user | 调度器连接身份，要求超级用户；重启生效 |
-| cron.max_running_jobs | 总并发上限；后台模式还受可用 worker 数限制；重启生效 |
-| cron.launch_active_jobs | 是否启动 active 任务；可重载 |
-| cron.enable_superuser_jobs | 是否允许超级用户任务；重启生效 |
-| cron.log_statement、cron.log_run | 是否记录命令、运行历史，默认 on；重启生效 |
-| cron.log_min_messages | 调度器日志级别；可重载 |
+### libpq 连接认证
 
 libpq 模式遵循 pg_hba.conf 和网络认证。需要密码文件时，使用数据库操作系统账号主目录中的 .pgpass，格式为 `host:port:database:user:password`；文件须归该账号所有，通常权限为 0600，不可为符号链接。后台 worker 模式无需该连接密码文件，但仍按任务角色的权限执行。
+
+## GUC 参数
+
+### cron.database_name
+
+**参数说明**：指定保存任务定义和执行历史的数据库。调度器连接该数据库读取任务。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，实例中已存在的数据库名称。
+
+**默认值**：`postgres`
+
+### cron.launcher_user
+
+**参数说明**：指定调度器连接 `cron.database_name` 所指数据库时使用的角色。如果默认账号与初始化管理员角色不同，请指定实际的管理员角色。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，实例中具有管理员权限的数据库角色名。
+
+**默认值**：运行数据库服务的操作系统用户名。
+
+### cron.timezone
+
+**参数说明**：指定调度器解释日历调度表达式时使用的时区。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，可通过数据库时区校验的时区名称。
+
+**默认值**：`GMT`
+
+### cron.use_background_workers
+
+**参数说明**：指定调度器执行任务的方式。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示使用后台线程执行任务。
+- off表示通过 libpq 建立连接执行任务。
+
+**默认值**：on
+
+### cron.host
+
+**参数说明**：指定 libpq 模式下执行任务的连接地址。后台线程模式忽略此参数。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，libpq 支持的主机名、IP 地址或 Unix 域套接字目录。
+
+**默认值**：`localhost`
+
+### cron.max_running_jobs
+
+**参数说明**：限制同时运行的任务数。实际并发数还受可用连接数、文件描述符和后台线程槽位限制。调度器会将低于 1 的上限调整为 1。要暂停启动任务，请关闭 `cron.launch_active_jobs`。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：整型，后台线程模式为 `0`～`W - 1`，libpq 模式为 `0`～`C`。`W` 表示内核后台线程容量（`g_max_worker_processes`），`C` 表示最大连接数（`MaxConnections`）。
+
+**默认值**：后台线程模式为 `min(W - 1, 5)`，libpq 模式为 `min(C, 32)`。
+
+### cron.launch_active_jobs
+
+**参数说明**：控制调度器是否启动已启用的任务。
+
+该参数属于SIGHUP类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示按计划启动已启用的任务。
+- off表示暂停启动新任务，正在运行的任务继续执行。
+
+**默认值**：on
+
+### cron.enable_superuser_jobs
+
+**参数说明**：控制是否允许调度以超级用户身份执行的任务。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示允许以超级用户身份执行任务。
+- off表示禁止以超级用户身份执行任务。
+
+**默认值**：on
+
+### cron.log_statement
+
+**参数说明**：控制调度器是否在执行任务前将任务的 SQL 语句写入服务器日志。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示执行任务前将 SQL 语句写入服务器日志。
+- off表示调度器在执行任务前不记录 SQL 语句。
+
+**默认值**：on
+
+### cron.log_run
+
+**参数说明**：控制是否将每次任务的执行历史写入 `cron.job_run_details` 表。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示将每次任务的执行历史写入 `cron.job_run_details` 表。
+- off表示不向该表写入新的执行历史。
+
+**默认值**：on
+
+### cron.log_min_messages
+
+**参数说明**：指定调度器写入服务器日志的最低消息级别。`debug` 等同于 `debug2`。
+
+该参数属于SIGHUP类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：枚举型，`debug5`、`debug4`、`debug3`、`debug2`、`debug1`、`debug`、`info`、`notice`、`warning`、`error`、`log`、`fatal`、`panic`。
+
+**默认值**：`warning`
 
 ## 使用示例
 

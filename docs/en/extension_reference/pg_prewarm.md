@@ -12,6 +12,7 @@ pg_prewarm proactively reads relation pages into the operating-system cache or d
 - Does not provide autoprewarm background cache-list saving, restart restoration, or its related functions and parameters.
 - Later workloads may evict prewarmed pages. If a relation exceeds cache capacity, all its pages are not guaranteed to remain cached simultaneously.
 - The caller needs SELECT privileges on the target relation.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

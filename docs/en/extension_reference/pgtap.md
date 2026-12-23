@@ -13,6 +13,7 @@ pgtap provides SQL test assertions and TAP text output, extension version 1.2.0.
 - Session counters use temporary Astore tables; rolling back a savepoint also rolls back assertion numbering.
 - Materialized-result comparisons reject EXECUTE of prepared statements with parameters, reporting 0A000.
 - Partition, policy, and similar assertions reflect the catalogs and features supported by openGauss. Unsupported structured exception diagnostic fields are left empty.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
