@@ -318,6 +318,7 @@ xdinside2		[\\][^"]
 bquote			\`
 xbqstart		{bquote}
 xbqstop			{bquote}
+xbqdouble		{bquote}{bquote}
 xbqinside		[^`]+
 /* Unicode escapes */
 uescape			[uU][eE][sS][cC][aA][pP][eE]{whitespace}*{quote}[^']{quote}
@@ -950,6 +951,9 @@ other			.
 					yyextra->ident_quoted = false;
 					yyextra->is_hint_str = false;
 					return IDENT;
+				}
+<xbq>{xbqdouble}	{
+					addlitchar('`', yyscanner);
 				}
 <xbq>{xbqstop}	{
 					char		   *ident;
