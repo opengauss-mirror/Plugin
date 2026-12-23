@@ -1,0 +1,18 @@
+\pset format unaligned
+-- MySQL escapes a backtick within a quoted identifier by doubling it.
+SELECT 1 AS `og39``tag`, 2 AS `og39``first``last`;
+og39`tag|og39`first`last
+1|2
+(1 row)
+SELECT 3 AS ```prefix`, 4 AS `suffix```, 5 AS ````, 6 AS `a````b`;
+`prefix|suffix`|`|a``b
+3|4|5|6
+(1 row)
+CREATE SCHEMA `og39``ns`;
+USE `og39``ns`;
+SELECT current_schema();
+current_schema
+og39`ns
+(1 row)
+USE public;
+DROP SCHEMA `og39``ns`;
