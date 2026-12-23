@@ -24,3 +24,4 @@ pg_net--*.sql
 !pg_net--*--*.sql
 
 build-og/
+/build/

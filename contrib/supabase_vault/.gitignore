@@ -6,3 +6,4 @@ regression.*
 *.dylib
 build-og/
 supabase_vault.control
+/build/

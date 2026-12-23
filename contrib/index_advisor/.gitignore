@@ -14,3 +14,4 @@ regression.*
 *.rs
 .ipynb_checkpoints/*
 node_modules/
+/build/

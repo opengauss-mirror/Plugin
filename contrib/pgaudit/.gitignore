@@ -30,3 +30,4 @@ regression.out
 
 # openGauss build output
 build-og/
+/build/
