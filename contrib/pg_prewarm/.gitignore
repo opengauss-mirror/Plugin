@@ -7,3 +7,4 @@ build-og/
 /pg_prewarm.o
 /libpg_prewarm.a
 __pycache__/
+/build/

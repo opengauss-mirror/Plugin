@@ -9,3 +9,4 @@ dist/*.zip
 lib/exports.list
 build-og/
 __pycache__/
+/build/
