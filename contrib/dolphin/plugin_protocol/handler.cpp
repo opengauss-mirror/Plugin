@@ -584,7 +584,7 @@ int execute_com_stmt_prepare(StringInfo buf)
 
     for (int i = 0; i < param_count; i++) {
         dolphin_column_definition param_field;
-        make_dolphin_column_definition("?", NULL, &param_field);
+        make_dolphin_column_definition("?", NULL, NULL, &param_field);
         const TypeItem* item = GetItemByTypeOid(psrc->param_types[i]);
         param_field.type = item->dolphin_type_id;
         param_field.charsetnr = item->charset_flag;
@@ -903,12 +903,20 @@ void execute_com_field_list(char *tableName)
     StringInfo buf = makeStringInfo();
     if (rc == SPI_OK_SELECT && SPI_processed > 0) {
         TupleDesc spi_tupdesc = SPI_tuptable->tupdesc;
+        int typeCol = SPI_fnumber(spi_tupdesc, "Type");
         for (uint32 i = 0; i < SPI_processed; i++) {
             HeapTuple spi_tuple = SPI_tuptable->vals[i];
             char *name = SPI_getvalue(spi_tuple, spi_tupdesc, SPI_fnumber(spi_tupdesc, "Field"));
             char *default_value = SPI_getvalue(spi_tuple, spi_tupdesc, SPI_fnumber(spi_tupdesc, "Default"));
+            char *typeName = SPI_getvalue(spi_tuple, spi_tupdesc, typeCol);
+            /* SHOW COLUMNS can quote type names with backticks or ANSI double quotes. */
+            size_t len = typeName == NULL ? 0 : strlen(typeName);
+            if (len > 1 && (typeName[0] == '`' || typeName[0] == '"') && typeName[len - 1] == typeName[0]) {
+                typeName[len - 1] = '\0';
+                ++typeName;
+            }
             dolphin_column_definition field;
-            make_dolphin_column_definition(name, tableName, &field);
+            make_dolphin_column_definition(name, tableName, typeName, &field);
             field.default_value = default_value;
             send_column_definition41_packet(buf, &field);
         }

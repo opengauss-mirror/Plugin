@@ -183,7 +183,8 @@ void send_network_err_packet(StringInfo buf, network_mysqld_err_packet_t *err_pa
 
 void send_field_count_packet(StringInfo buf, int count);
 
-void make_dolphin_column_definition(const char *name, char *tableName, dolphin_column_definition* field);
+void make_dolphin_column_definition(const char *name, char *tableName, const char *typeName,
+    dolphin_column_definition* field);
 
 void make_dolphin_column_definition(FormData_pg_attribute *attr, char *tableName, char *oriColName,
     dolphin_column_definition* field);
