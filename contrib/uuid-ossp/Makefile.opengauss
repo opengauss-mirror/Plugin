@@ -1,0 +1,41 @@
+# Source ~/.bashrc_og before compilation.
+PG_CONFIG ?= pg_config
+OG_SOURCE ?= $(CODE_BASE)
+PGDATABASE ?= contrib_regression
+OG_BUILD := build-og
+OG_INCLUDEDIR := $(shell $(PG_CONFIG) --includedir-server)
+OG_PKGLIBDIR := $(shell $(PG_CONFIG) --pkglibdir)
+OG_SHAREDIR := $(shell $(PG_CONFIG) --sharedir)
+UUID_LIBS ?= -luuid
+OG_FLAGS := -std=c++14 -O2 -g -fPIC -fno-strict-aliasing -fwrapv -Wno-write-strings \
+ -DPGXC -DSTREAMPLAN -D_GLIBCXX_USE_CXX11_ABI=0 -D_GNU_SOURCE \
+ -DUUID_OPENGAUSS -DHAVE_UUID_E2FS -DHAVE_UUID_UUID_H \
+ -I$(OG_INCLUDEDIR) -I$(OG_SOURCE)/src/include
+
+.PHONY: all install clean installcheck
+all: $(OG_BUILD)/uuid-ossp.so $(OG_BUILD)/uuid-ossp.control $(OG_BUILD)/uuid-ossp--1.1.sql
+
+$(OG_BUILD):
+	mkdir -p $@
+$(OG_BUILD)/uuid-ossp.o: uuid-ossp.c | $(OG_BUILD)
+	$(CXX) $(CPPFLAGS) $(OG_FLAGS) -x c++ -c $< -o $@
+$(OG_BUILD)/uuid-ossp.so: $(OG_BUILD)/uuid-ossp.o
+	$(CXX) $(LDFLAGS) -shared -o $@ $^ $(UUID_LIBS)
+$(OG_BUILD)/uuid-ossp.control: uuid-ossp.control | $(OG_BUILD)
+	sed '/^trusted[[:space:]]*=/d' $< > $@
+$(OG_BUILD)/uuid-ossp--1.1.sql: uuid-ossp--1.1.sql | $(OG_BUILD)
+	sed 's/ PARALLEL SAFE//g' $< > $@
+
+install: all
+	install -d $(DESTDIR)$(OG_PKGLIBDIR) $(DESTDIR)$(OG_SHAREDIR)/extension
+	install -m 755 $(OG_BUILD)/uuid-ossp.so $(DESTDIR)$(OG_PKGLIBDIR)/
+	install -m 644 $(OG_BUILD)/uuid-ossp.control $(OG_BUILD)/uuid-ossp--1.1.sql $(DESTDIR)$(OG_SHAREDIR)/extension/
+installcheck: | $(OG_BUILD)
+ifdef OG_TEST_DIR
+	python3 $(OG_TEST_DIR)/opengauss_check.py
+else
+	gsql -X -a -q -C -v ON_ERROR_STOP=1 -d "$(PGDATABASE)" < sql/opengauss_basic.sql > $(OG_BUILD)/opengauss_basic.out 2>&1
+	diff -u expected/opengauss_basic.out $(OG_BUILD)/opengauss_basic.out
+endif
+clean:
+	rm -rf $(OG_BUILD)
