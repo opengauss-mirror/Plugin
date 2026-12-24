@@ -11,8 +11,17 @@ address_standardizer parses addresses into structured fields and standardizes th
 - The included US lexicons and rules do not model Chinese provinces, cities, districts, and streets. Chinese address standardization is not provided in this port.
 - Callers need function and schema usage privileges plus SELECT on lexicon, place-name, and rule tables.
 - In A mode, preserve empty strings before use by adding accept_empty_str to behavior_compat_options while retaining existing options.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
+
+Before building `address_standardizer` on openEuler, run the following command as root to install the PCRE2 development files for the 8-bit library.
+
+```bash
+yum install -y pcre2-devel
+```
+
+The server running `address_standardizer` requires `libpcre2-8.so.0`, which the `pcre2` package provides.
 
 Follow the [openGauss build guide](https://atomgit.com/opengauss/openGauss-server/blob/master/README.en.md#compilation) to prepare an openGauss source tree that has been built using configure/Make.
 
@@ -22,7 +31,7 @@ Place `contrib/address_standardizer` from the [Plugin repository](https://atomgi
 make -C contrib/address_standardizer all install
 ```
 
-Building requires PCRE2 8-bit development files; runtime requires libpcre2-8.so.0. This command installs files for both the main and US-data extensions; create each required extension separately. See [address_standardizer_data_us](address_standardizer_data_us.md) for US rules.
+This command installs files for both the main and US-data extensions; create each required extension separately. See [address_standardizer_data_us](address_standardizer_data_us.md) for US rules.
 
 Run the following statements in the target database:
 

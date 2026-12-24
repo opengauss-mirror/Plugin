@@ -12,6 +12,7 @@ pg_net 将 HTTP 请求写入数据库队列，在事务提交后由后台 worker
 - 不能在登记请求的未提交事务中等待该请求响应，worker 尚不可见该行。
 - HTTP/HTTPS 能力受 libcurl、TLS、证书及网络出口配置约束。
 - A 模式需保留空字符串语义时，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -82,16 +83,51 @@ net.http_delete(url text, params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}',
 
 网络错误和超时记录在响应表中，不会作为登记请求时的 SQL 错误返回。HTTP 404/500 与连接失败应分别判断。重定向时正文及状态码采用最终响应；响应头保留上游所选第一个最终非 1xx 响应段，可能与最终段不同。
 
-### 参数
-
-| 参数 | 默认值与生效方式 |
-|---|---|
-| pg_net.database_name | postgres；重启生效 |
-| pg_net.username | 未显式指定时取数据库操作系统账号名；重启生效 |
-| pg_net.batch_size | 200，每批处理上限；可重载 |
-| pg_net.ttl | 6 hours，响应保留时长；可重载 |
+### 权限
 
 管理员应控制 schema、函数、队列和响应表权限，特别是网络访问及 worker 管理接口。
+
+## GUC 参数
+
+### pg_net.database_name
+
+**参数说明**：指定后台线程连接并处理 HTTP 请求队列的数据库。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，实例中已存在且已安装 `pg_net` 扩展的数据库名称。
+
+**默认值**：`postgres`
+
+### pg_net.username
+
+**参数说明**：指定后台线程连接数据库时使用的角色。未设置或设为空字符串时，后台线程使用运行数据库服务的操作系统用户名。
+
+该参数属于POSTMASTER类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，具有管理员权限的数据库角色名或空字符串。
+
+**默认值**：未设置（`NULL`）。
+
+### pg_net.batch_size
+
+**参数说明**：指定后台线程每轮处理的请求数上限和清理的过期响应数上限。设为 `0` 时，后台线程暂停处理请求和清理过期响应。
+
+该参数属于SIGHUP类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：整型，`0`～`32767`（含边界）。
+
+**默认值**：`200`
+
+### pg_net.ttl
+
+**参数说明**：指定响应记录的保留时长。后台线程在清理过期响应时解析该值，设置参数时不校验时间间隔。
+
+该参数属于SIGHUP类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：字符串，可转换为数据库 `interval` 类型的字符串。
+
+**默认值**：`6 hours`
 
 ## 使用示例
 

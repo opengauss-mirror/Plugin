@@ -13,6 +13,7 @@ pgjwt creates and verifies JSON Web Tokens in SQL, extension version 0.2.0. It s
 - verify checks signatures and applicable nbf/exp claims, not application issuer, audience, or business authorization rules.
 - Missing or nonnumeric nbf/exp values are treated as unbounded. Applications requiring strict formats must validate them separately.
 - A mode has native differences for empty strings and protocol-bound parameters. To preserve empty strings, add accept_empty_str to behavior_compat_options without removing existing options. A bound empty string may still become NULL before function entry.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

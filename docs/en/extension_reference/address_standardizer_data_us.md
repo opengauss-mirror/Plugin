@@ -11,8 +11,17 @@ address_standardizer_data_us supplies US lexicons, place names, and rules for ad
 - A schema can be selected at creation, but moving the entire extension with ALTER EXTENSION SET SCHEMA is unsupported because of native sequence-migration limitations.
 - Removing the extension deletes its lexicon tables and user-added rows; back up first.
 - In A mode, preserve empty strings before creation/use by adding accept_empty_str to behavior_compat_options while retaining existing options.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
+
+This SQL data extension shares its source directory with [address_standardizer](address_standardizer.md). If you have already built and installed the extensions from this directory, skip to the `CREATE EXTENSION` statement below.
+
+Before building `address_standardizer` on openEuler, run the following command as root to install the PCRE2 development files for the 8-bit library.
+
+```bash
+yum install -y pcre2-devel
+```
 
 Follow the [openGauss build guide](https://atomgit.com/opengauss/openGauss-server/blob/master/README.en.md#compilation) to prepare an openGauss source tree that has been built using configure/Make.
 
@@ -22,7 +31,7 @@ Place `contrib/address_standardizer` from the [Plugin repository](https://atomgi
 make -C contrib/address_standardizer all install
 ```
 
-This SQL data extension shares its source directory with [address_standardizer](address_standardizer.md). Building requires PCRE2 8-bit development files. The command installs files for both extensions; if that directory has already been built and installed, no rebuild is needed. Create each required extension separately.
+This command installs the files for both extensions. Create each required extension separately.
 
 Run the following statements in the target database:
 

@@ -11,6 +11,7 @@ tsm_system_rows provides random block sampling by target row count, extension ve
 - REPEATABLE, system columns such as ctid/tableoid, and FOR UPDATE on sampling results are unsupported.
 - Sampling is block-based; rows in the same block may be correlated. Independent, equal-probability row sampling is not guaranteed.
 - Results are materialized by Function Scan, are subject to work_mem, and may spill to temporary files.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

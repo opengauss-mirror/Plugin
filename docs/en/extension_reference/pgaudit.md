@@ -11,6 +11,7 @@ pgaudit writes session and object-access activity to structured server audit log
 - When a request contains multiple SQL statements, audit text may contain the entire request rather than only the current statement.
 - The extension adds neither SQL syntax unsupported by the database nor a built-in audit-results table.
 - SQL and parameter logs may contain sensitive data. Control logging scope, access, and retention.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -51,27 +52,144 @@ CREATE EXTENSION pgaudit;
 | DDL | Object definition operations |
 | MISC, MISC_SET | Other applicable operations and SET statements |
 
-pgaudit.log accepts none, all, or comma-separated classes, including exclusions. SESSION auditing selects classes; OBJECT auditing selects objects through table/column privileges held by the role specified in pgaudit.role.
-
-### Parameters
-
-Authorized administrators set these parameters; role-level configuration is also supported.
-
-| Option | Description |
-|---|---|
-| pgaudit.log | Session audit classes; defaults to none |
-| pgaudit.role | Role selecting the object-audit scope |
-| pgaudit.log_catalog | Whether to include related system-catalog access |
-| pgaudit.log_relation | Whether to expand records by relation |
-| pgaudit.log_statement | Whether to include SQL text |
-| pgaudit.log_statement_once | Whether to output text only once for the same statement |
-| pgaudit.log_parameter | Whether to include bound parameters |
-| pgaudit.log_parameter_max_size | Maximum parameter output size |
-| pgaudit.log_rows | Whether to record processed row counts |
-| pgaudit.log_client | Whether to also send records to clients; normally off |
-| pgaudit.log_level | Message level used when client output is enabled |
+### Log Format
 
 Audit records have an AUDIT prefix and fields including SESSION/OBJECT, statement/substatement identifiers, class, command, object type/name, SQL, parameters, and optional row counts. CSV fields can contain quotes and commas; parsers must follow CSV rules.
+
+## GUC Parameters
+
+Administrators can configure these audit parameters by session or by role.
+
+### pgaudit.log
+
+**Parameter description**: Selects the statement classes for session auditing. `none` disables session auditing and `all` selects every class. `pgaudit.role` determines the scope of object auditing.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. Use `none`, `all`, or a comma-separated list of `read`, `write`, `function`, `role`, `ddl`, `misc`, and `misc_set`. Prefix a class with `-` to exclude it.
+
+**Default value**: `none`
+
+### pgaudit.role
+
+**Parameter description**: Specifies the role used for object auditing. The extension selects objects based on the table and column privileges of this role.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. A database role name or an empty string. An empty string leaves the audit role unspecified.
+
+**Default value**: An empty string (`''`).
+
+### pgaudit.log_catalog
+
+**Parameter description**: Controls whether session auditing includes statements that access only system catalogs.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** includes statements that access only system catalogs if their audit class is enabled.
+- **off** excludes catalog-only statements. Queries that also access user tables remain subject to the selected audit classes.
+
+**Default value**: **on**
+
+### pgaudit.log_client
+
+**Parameter description**: Controls whether the extension also sends audit messages to the client when writing them to the server log.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** also sends audit messages to the client.
+- **off** keeps audit messages out of the client output.
+
+**Default value**: **off**
+
+### pgaudit.log_level
+
+**Parameter description**: Sets the audit message level when `pgaudit.log_client` is enabled. When client output is disabled, the level is always `LOG`. `debug` is an alias for `debug2`.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. Valid values are `debug5`, `debug4`, `debug3`, `debug2`, `debug1`, `debug`, `info`, `notice`, `warning`, `log`.
+
+**Default value**: `log`
+
+### pgaudit.log_parameter
+
+**Parameter description**: Controls whether audit records include bound parameter values.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** logs bound values when `pgaudit.log_statement` is enabled.
+- **off** omits bound values.
+
+**Default value**: **off**
+
+### pgaudit.log_parameter_max_size
+
+**Parameter description**: Limits the size in bytes of each variable-length bound parameter in the audit log. `0` means unlimited. The extension replaces the entire value with a placeholder when it exceeds the limit.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Integer from `0` to `1073741823` bytes.
+
+**Default value**: `0`
+
+### pgaudit.log_relation
+
+**Parameter description**: Controls whether session auditing generates a separate audit record for each relation referenced by a read or write statement.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** generates a separate session audit record for each relation.
+- **off** generates one session audit record per statement.
+
+**Default value**: **off**
+
+### pgaudit.log_rows
+
+**Parameter description**: Controls whether audit records include the number of rows returned or affected by a statement.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** records the number of rows returned or affected.
+- **off** omits the row count.
+
+**Default value**: **off**
+
+### pgaudit.log_statement
+
+**Parameter description**: Controls whether audit records include SQL text and bound parameter values.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** logs SQL text and includes bound values if `pgaudit.log_parameter` is enabled.
+- **off** omits both SQL text and bound values.
+
+**Default value**: **on**
+
+### pgaudit.log_statement_once
+
+**Parameter description**: Controls whether SQL text and parameters appear only once for each combination of statement ID and substatement ID. This setting applies only to fields enabled for logging.
+
+This parameter is a SUSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** includes SQL text and parameters only in the first audit record.
+- **off** repeats SQL text and parameters in every audit record.
+
+**Default value**: **off**
 
 ## Examples
 

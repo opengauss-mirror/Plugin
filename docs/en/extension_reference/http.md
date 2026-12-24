@@ -12,6 +12,7 @@ http enables synchronous HTTP/HTTPS requests from SQL, returning status codes, r
 - A schema can be selected at creation, but moving the entire extension with SET SCHEMA afterward is unsupported.
 - HTTPS requires matching libcurl/TLS runtime components and trusted certificates. Administrators must control execution privileges and outbound network access.
 - To preserve empty strings in A mode, add accept_empty_str to behavior_compat_options while retaining existing options.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -67,7 +68,7 @@ Request functions below return http_response unless otherwise specified.
 
 ### Configuration and Error Handling
 
-http.timeout_msec controls timeouts, and http.keepalive controls connection reuse. Allowed curl options configure CA certificates, proxies, connection timeouts, and related behavior, for example:
+Use the permitted curl options to configure CA certificates, proxies, and connection timeouts. The following statements set the CA certificate path and list the configured options.
 
 ```sql
 SELECT http_set_curlopt('CURLOPT_CAINFO', '/path/to/ca.pem');
@@ -75,6 +76,31 @@ SELECT * FROM http_list_curlopt();
 ```
 
 Keep certificate and hostname verification enabled. Remote HTTP 404/500 responses are returned as statuses, while connection failures or timeouts may raise SQL errors. Handle them separately.
+
+## GUC Parameters
+
+### http.keepalive
+
+**Parameter description**: Controls whether the current session keeps HTTP connections open for reuse by subsequent requests.
+
+This parameter is a USERSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** keeps the connection open for subsequent requests in the current session.
+- **off** closes the connection after the request completes.
+
+**Default value**: **off**
+
+### http.timeout_msec
+
+**Parameter description**: Sets the timeout for the entire HTTP request. A positive value overrides the libcurl request timeout. `0` leaves the libcurl setting in effect. The extension initially sets the request timeout to 5000 milliseconds.
+
+This parameter is a USERSET parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Integer from `0` to `2147483647` milliseconds.
+
+**Default value**: `0`
 
 ## Examples
 

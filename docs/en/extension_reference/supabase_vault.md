@@ -11,6 +11,7 @@ supabase_vault stores passwords, tokens, and other secrets using authenticated e
 - The decrypted view uses object-level grants, not per-row key isolation. Users with full decryption privileges can read secrets through the view.
 - key_id retains upstream compatibility behavior, without providing complete pgsodium key management.
 - In A mode, preserve empty strings before creating or calling the extension: add accept_empty_str to behavior_compat_options while retaining existing options.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -65,6 +66,18 @@ Run the following statements in the target database:
 ```sql
 CREATE EXTENSION supabase_vault;
 ```
+
+## GUC Parameters
+
+### vault.getkey_script
+
+**Parameter description**: Specifies the program that retrieves the 32-byte root key. At instance startup, the extension checks the execute permission, exit status, and output of the program.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. The path to a program executable by the database service account. The program must exit successfully and write exactly 64 hexadecimal characters to standard output, optionally followed by a single newline.
+
+**Default value**: `extension/pgsodium_getkey` under the database shared files directory.
 
 ## Interface Reference
 

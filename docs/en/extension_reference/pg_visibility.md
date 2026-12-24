@@ -13,6 +13,7 @@ pg_visibility reads and checks visibility maps (VM) and heap-page header flags, 
 - pg_check_visible is supported only on the primary node and is not a general corruption checker.
 - Clearing VM is a nontransactional physical operation that SQL rollback cannot undo; it does not delete heap data.
 - All functions revoke PUBLIC execution by default. Administrators can grant access as needed; predefined monitoring roles are not created automatically.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

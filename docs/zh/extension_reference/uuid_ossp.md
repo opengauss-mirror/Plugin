@@ -11,8 +11,17 @@ uuid-ossp 提供 UUID 生成函数和标准命名空间常量，扩展版本为 
 - v3/v5 按名称的原始编码字节生成，不进行大小写或 Unicode 归一化，也不用于秘密保护。
 - 随机 UUID 不替代数据库唯一约束。
 - A 兼容模式默认将空字符串转换为 NULL，严格函数相应返回 NULL。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
+
+在 openEuler 上编译 `uuid-ossp` 前，请以 root 用户执行以下命令，安装 `libuuid` 开发文件。
+
+```bash
+yum install -y util-linux-devel
+```
+
+部署插件的服务器需具备支持 MD5 和 SHA-1 UUID 接口的 `libuuid` 运行库（`libuuid.so.1`）。openEuler 通常已预装该运行库。
 
 参考 [openGauss 编译指南](https://atomgit.com/opengauss/openGauss-server#编译)，准备已使用 configure/Make 方式完成编译的 openGauss 源码树。
 
@@ -21,8 +30,6 @@ uuid-ossp 提供 UUID 生成函数和标准命名空间常量，扩展版本为 
 ```bash
 make -C contrib/uuid-ossp all install
 ```
-
-依赖支持 MD5/SHA-1 UUID 接口的 libuuid 开发文件及运行库。
 
 在目标数据库执行以下语句：
 

@@ -14,6 +14,7 @@ amcheck 检查 Astore 表及其 B-tree 索引的结构和数据一致性，帮�
 - TOAST 检查仅追踪普通磁盘 TOAST 指针，不追踪 bucket、LOB 和 huge 指针。行压缩元组仅进行页及元组头检查，不逐字段解析压缩内容。
 - 恢复期间跳过 UNLOGGED 对象；父子页检查受恢复期间的 ShareLock 限制。
 - 全部函数默认撤销 PUBLIC 执行权限，可按需授予指定角色 EXECUTE 权限；授权后不再额外检查目标表的 SELECT 权限。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

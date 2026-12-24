@@ -13,6 +13,7 @@ pgjwt 在 SQL 中生成和验证 JSON Web Token，扩展版本为 0.2.0。支持
 - verify 校验签名及适用的 nbf/exp 时间声明，不替应用检查 issuer、audience 或业务授权。
 - 缺失或不能转为数值的 nbf/exp 按无界处理，需要严格格式的应用须自行检查。
 - A 模式空字符串和协议绑定参数存在原生语义差异；需要空字符串时在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项，绑定空字符串仍可能在进入函数前变为 NULL。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

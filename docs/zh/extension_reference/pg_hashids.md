@@ -13,6 +13,7 @@ pg_hashids 将非负整数或整数数组编码为短字符串，并支持解码
 - id_decode_once 用于只编码一个数字的场景；多个数字应使用 id_decode 还原为数组。
 - 旧接口 hash_decode 返回 integer，不能用于 bigint 全范围的结果。
 - 编码可以还原，不提供密码学加密或访问授权能力。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

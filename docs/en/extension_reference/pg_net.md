@@ -12,6 +12,7 @@ pg_net queues HTTP requests in the database and sends them asynchronously throug
 - Do not wait for a response inside the uncommitted transaction registering its request: the worker cannot see that row yet.
 - HTTP/HTTPS capabilities depend on libcurl, TLS, certificates, and outbound network configuration.
 - To preserve empty strings in A mode, add accept_empty_str to behavior_compat_options while retaining existing options.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -82,16 +83,51 @@ net.http_delete(url text, params jsonb DEFAULT '{}', headers jsonb DEFAULT '{}',
 
 Network errors and timeouts are recorded in the response table rather than returned as SQL errors when registering a request. Distinguish HTTP 404/500 from connection failures. After redirects, body and status use the final response; headers retain the first final non-1xx response segment selected by upstream and can differ from the final segment.
 
-### Parameters
-
-| Parameter | Default and Activation |
-|---|---|
-| pg_net.database_name | postgres; restart required |
-| pg_net.username | Defaults to the database operating-system account name when unspecified; restart required |
-| pg_net.batch_size | 200, maximum requests per batch; reloadable |
-| pg_net.ttl | 6 hours, response retention period; reloadable |
+### Privileges
 
 Administrators should control schema, function, queue-table, and response-table privileges, especially for network-access and worker-management interfaces.
+
+## GUC Parameters
+
+### pg_net.database_name
+
+**Parameter description**: Specifies the database the background worker connects to when processing the HTTP request queue.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. The name of an existing database in the instance where the `pg_net` extension is installed.
+
+**Default value**: `postgres`
+
+### pg_net.username
+
+**Parameter description**: Specifies the role the background worker uses to connect to the database. If the setting is unset or empty, the worker uses the operating system user name of the database service account.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. A database role name with administrator privileges or an empty string.
+
+**Default value**: Unset (`NULL`).
+
+### pg_net.batch_size
+
+**Parameter description**: Limits both the number of requests the worker processes and the number of expired responses it removes per iteration. `0` pauses both operations.
+
+This parameter is a SIGHUP parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Integer from `0` to `32767`, inclusive.
+
+**Default value**: `200`
+
+### pg_net.ttl
+
+**Parameter description**: Sets how long response records are retained. The worker parses the interval during cleanup. The database does not validate the interval when the parameter is set.
+
+This parameter is a SIGHUP parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. A string that the database can convert to the `interval` type.
+
+**Default value**: `6 hours`
 
 ## Examples
 

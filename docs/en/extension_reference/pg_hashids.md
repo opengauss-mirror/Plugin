@@ -13,6 +13,7 @@ pg_hashids encodes nonnegative integers or integer arrays as short strings and d
 - id_decode_once is for a single encoded number. Use id_decode to recover multiple numbers as an array.
 - The legacy hash_decode interface returns integer and cannot represent the full bigint range.
 - Encoding is reversible and provides neither cryptographic encryption nor access control.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

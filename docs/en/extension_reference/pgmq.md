@@ -12,6 +12,7 @@ pgmq provides SQL message queues, extension version 1.5.1. Messages and business
 - Unacknowledged messages can be claimed again after their visibility timeout; exactly-once external processing is not guaranteed.
 - UNLOGGED queues do not guarantee complete message retention after crash recovery.
 - Functions execute with caller privileges. Ordinary users need the relevant schema, function, queue-table, archive-table, and sequence privileges.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

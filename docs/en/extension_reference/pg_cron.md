@@ -11,6 +11,7 @@ pg_cron registers recurring SQL jobs, schedules them in the background, and reco
 - Background-worker mode does not support explicit transaction control inside a job.
 - Each job runs serially; later triggers wait for an unfinished run. Different jobs are limited by total concurrency and available worker resources.
 - Scheduling starts only on a primary node in normal writable operation. Successful registration does not mean the SQL has executed successfully.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -68,22 +69,136 @@ Commands execute as the registered role and follow its database permissions and 
 | @hourly, @daily/@midnight, @weekly, @monthly, @yearly/@annually | Common schedule abbreviations |
 | @reboot, @restart | Triggers when the scheduler starts |
 
-### Main Parameters
-
-| Option | Description |
-|---|---|
-| cron.database_name | Metadata database; defaults to postgres; restart required |
-| cron.timezone | Calendar time zone; defaults to GMT; restart required |
-| cron.use_background_workers | Defaults to on; off uses libpq connections; restart required |
-| cron.host | Connection address in libpq mode; ignored in background-worker mode; restart required |
-| cron.launcher_user | Scheduler connection identity; requires a superuser; restart required |
-| cron.max_running_jobs | Total concurrency limit; background mode is also limited by available workers; restart required |
-| cron.launch_active_jobs | Whether to launch active jobs; reloadable |
-| cron.enable_superuser_jobs | Whether to allow superuser jobs; restart required |
-| cron.log_statement, cron.log_run | Whether to record commands and run history; defaults to on; restart required |
-| cron.log_min_messages | Scheduler log level; reloadable |
+### libpq Authentication
 
 libpq mode follows pg_hba.conf and network authentication. If a password file is needed, use .pgpass in the database operating-system account's home directory, with format `host:port:database:user:password`. The file must belong to that account, normally have mode 0600, and not be a symbolic link. Background-worker mode does not require this connection password file, but still executes with the job role's privileges.
+
+## GUC Parameters
+
+### cron.database_name
+
+**Parameter description**: Specifies the database that stores job definitions and run history. The scheduler connects to this database to read jobs.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. The name of an existing database in the instance.
+
+**Default value**: `postgres`
+
+### cron.launcher_user
+
+**Parameter description**: Specifies the role the scheduler uses to connect to the database named by `cron.database_name`. If the default account differs from the initial administrator role, specify the actual administrator role.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. The name of a database role with administrator privileges in the instance.
+
+**Default value**: The operating system user name of the database service account.
+
+### cron.timezone
+
+**Parameter description**: Specifies the time zone the scheduler uses to interpret calendar-based schedules.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. A time zone name accepted by the database.
+
+**Default value**: `GMT`
+
+### cron.use_background_workers
+
+**Parameter description**: Specifies how the scheduler runs jobs.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** runs jobs in background workers.
+- **off** opens a libpq connection for each job.
+
+**Default value**: **on**
+
+### cron.host
+
+**Parameter description**: Specifies the connection address for jobs that use libpq. Background workers ignore this setting.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: String. A host name, IP address, or Unix-domain socket directory accepted by libpq.
+
+**Default value**: `localhost`
+
+### cron.max_running_jobs
+
+**Parameter description**: Limits the number of jobs that can run concurrently. Available connections, file descriptors, and worker slots can further restrict concurrency. The scheduler raises a limit of zero to one. To pause new jobs, disable `cron.launch_active_jobs`.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Integer. In background worker mode, `0` to `W - 1`. In libpq mode, `0` to `C`. `W` is the kernel worker capacity (`g_max_worker_processes`), and `C` is the maximum number of connections (`MaxConnections`).
+
+**Default value**: `min(W - 1, 5)` in background worker mode and `min(C, 32)` in libpq mode.
+
+### cron.launch_active_jobs
+
+**Parameter description**: Controls whether the scheduler starts enabled jobs.
+
+This parameter is a SIGHUP parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** starts enabled jobs on schedule.
+- **off** suspends new job launches and lets running jobs finish.
+
+**Default value**: **on**
+
+### cron.enable_superuser_jobs
+
+**Parameter description**: Controls whether the scheduler can run jobs as a superuser.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** allows jobs to run as a superuser.
+- **off** prevents jobs from running as a superuser.
+
+**Default value**: **on**
+
+### cron.log_statement
+
+**Parameter description**: Controls whether the scheduler writes the SQL statement to the server log before running a job.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** logs the SQL statement before each job runs.
+- **off** skips logging the SQL statement before each job runs.
+
+**Default value**: **on**
+
+### cron.log_run
+
+**Parameter description**: Controls whether the scheduler records each job run in the `cron.job_run_details` table.
+
+This parameter is a POSTMASTER parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Boolean
+
+- **on** records each job run in `cron.job_run_details`.
+- **off** skips recording new job runs in that table.
+
+**Default value**: **on**
+
+### cron.log_min_messages
+
+**Parameter description**: Sets the minimum severity of scheduler messages written to the server log. `debug` is an alias for `debug2`.
+
+This parameter is a SIGHUP parameter. Set it based on instructions provided in [Table 1](dolphin_resetting_parameters.md#en-us_topic_0283137176_en-us_topic_0237121562_en-us_topic_0059777490_t91a6f212010f4503b24d7943aed6d837).
+
+**Value range**: Enumerated type. Valid values are `debug5`, `debug4`, `debug3`, `debug2`, `debug1`, `debug`, `info`, `notice`, `warning`, `error`, `log`, `fatal`, `panic`.
+
+**Default value**: `warning`
 
 ## Examples
 

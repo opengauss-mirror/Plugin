@@ -12,6 +12,7 @@ index_advisor evaluates candidate hypothetical indexes for a single query, compa
 - Accepts one SELECT statement, optionally with parameter placeholders. Concatenated multiple statements are rejected.
 - Suggestions depend on current statistics and optimizer estimates. They do not exhaust all multicolumn indexes or guarantee lower actual query latency.
 - Existing hypothetical/hidden indexes affect the baseline. For a baseline using only real indexes, reset/unhide them first.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

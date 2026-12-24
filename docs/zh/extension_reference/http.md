@@ -12,6 +12,7 @@ http 使 SQL 能够同步发起 HTTP/HTTPS 请求，返回状态码、响应头�
 - 支持创建时指定 schema，安装后不支持整体 SET SCHEMA。
 - HTTPS 依赖匹配的 libcurl/TLS 运行环境及受信证书；管理员需控制执行权限和网络出口。
 - A 模式需要保留空字符串语义时，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -67,7 +68,7 @@ http_method 是文本域，content_type 是内容类型域。通用请求通过 
 
 ### 配置与错误处理
 
-http.timeout_msec 控制超时，http.keepalive 控制连接复用。可通过允许的 curl 选项配置 CA、代理和连接超时等，例如：
+可通过允许的 curl 选项配置 CA 证书、代理和连接超时等。以下语句设置 CA 证书路径并列出已配置的选项。
 
 ```sql
 SELECT http_set_curlopt('CURLOPT_CAINFO', '/path/to/ca.pem');
@@ -75,6 +76,31 @@ SELECT * FROM http_list_curlopt();
 ```
 
 保持证书与主机名校验。远端 HTTP 404/500 是返回状态，网络连接失败或超时则可能抛出 SQL 错误；调用方应分别处理。
+
+## GUC 参数
+
+### http.keepalive
+
+**参数说明**：控制是否保留 HTTP 连接，供当前会话的后续请求复用。
+
+该参数属于USERSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：布尔型
+
+- on表示保留连接，供当前会话的后续请求复用。
+- off表示请求完成后关闭连接。
+
+**默认值**：off
+
+### http.timeout_msec
+
+**参数说明**：指定整个 HTTP 请求的完成超时时间。正值会覆盖 libcurl 的请求超时设置。`0` 表示沿用 libcurl 选项，插件为请求设置的初始超时时间为 5000 毫秒。
+
+该参数属于USERSET类型参数，请参考[表1](dolphin_resetting_parameters.md#zh-cn_topic_0283137176_zh-cn_topic_0237121562_zh-cn_topic_0059777490_t91a6f212010f4503b24d7943aed6d837)中对应设置方法进行设置。
+
+**取值范围**：整型，`0`～`2147483647` 毫秒。
+
+**默认值**：`0`
 
 ## 使用示例
 

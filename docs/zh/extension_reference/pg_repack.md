@@ -12,6 +12,7 @@ pg_repack 通过重写表和索引回收膨胀空间，版本为 1.5.2。它由�
 - 不支持 UStore、分区、列存、segment/bucket、临时、UNLOGGED、加密、账本、压缩、继承父表、OIDs/UIDs、物化视图日志及非 btree/INCLUDE 索引。
 - 初始化及最终交换阶段仍需短时排他锁；重组不是完全无锁操作。
 - 需为影子表、索引和增量日志准备额外磁盘空间。高写入负载可能延长追赶时间。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

@@ -11,6 +11,7 @@ tsm_system_rows 提供按目标行数进行的随机块采样，扩展版本为 
 - 不支持 REPEATABLE、ctid/tableoid 等系统列及对采样结果执行 FOR UPDATE。
 - 按块取样，同块行可能相关，不保证逐行独立等概率。
 - 结果经 Function Scan 物化，受 work_mem 约束，必要时写入临时文件。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
