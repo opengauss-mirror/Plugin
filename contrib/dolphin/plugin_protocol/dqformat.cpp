@@ -575,7 +575,23 @@ static com_stmt_param* make_stmt_parameters_bytype(int param_count, CachedPlanSo
                 dq_get_int8(buf, &parameters[i].value.i8);
                 break;
             }
-            case DOLPHIN_TYPE_SHORT:
+            case DOLPHIN_TYPE_SHORT: {
+                uint32 raw = 0;
+                parameters[i].type = TYPE_INT2;
+                dq_get_int2(buf, &raw);
+                /* COM_STMT_EXECUTE uses the high byte of the two-byte parameter
+                 * type as the unsigned flag and encodes the value in two's
+                 * complement. Only signed SHORT values need sign extension:
+                 * an unsigned SHORT (65535 / 32768) has to stay positive so that
+                 * an INT target column receives the original value. YEAR is
+                 * always unsigned and keeps its own branch. */
+                if (stmt_param->itypes[i] & 0x8000U) {
+                    parameters[i].value.i4 = raw & 0xffff;
+                } else {
+                    parameters[i].value.i4 = (uint32)(int32)(int16)(uint16)(raw & 0xffff);
+                }
+                break;
+            }
             case DOLPHIN_TYPE_YEAR: {
                 parameters[i].type = TYPE_INT2;
                 dq_get_int2(buf, &parameters[i].value.i4);
