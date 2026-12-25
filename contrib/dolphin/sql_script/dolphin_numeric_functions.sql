@@ -1,4 +1,12 @@
 -- log10 float8
+DO $adopt$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE proname = 'log10' AND 
+        pronamespace = 11 AND proargtypes = '701'::oidvector) THEN
+        ALTER EXTENSION dolphin ADD FUNCTION pg_catalog.log10(float8);
+    END IF;
+END
+$adopt$;
 DROP FUNCTION IF EXISTS pg_catalog.log10(float8) CASCADE;
 CREATE OR REPLACE FUNCTION pg_catalog.log10(float8)
 RETURNS float8
@@ -20,6 +28,14 @@ float8
 ) RETURNS float8 LANGUAGE C IMMUTABLE STRICT as '$libdir/dolphin',  'dlog2';
 
 -- log10 numeric
+DO $adopt$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE proname = 'log10' AND 
+        pronamespace = 11 AND proargtypes = '1700'::oidvector) THEN
+        ALTER EXTENSION dolphin ADD FUNCTION pg_catalog.log10(numeric);
+    END IF;
+END
+$adopt$;
 DROP FUNCTION IF EXISTS pg_catalog.log10(numeric) CASCADE;
 CREATE OR REPLACE FUNCTION pg_catalog.log10(numeric)
 RETURNS numeric
