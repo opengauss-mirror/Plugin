@@ -59,8 +59,11 @@
 #define HANDSHAKEV10_RESERVED_BYTES 10
 #define ERR_PACKET_SQLSTATE_LEN 5
 #define MAX_ERRMSG_LEN 512
-#define DEFAULLT_DATA_FIELD_LEN 100
-#define DOLPHIN_BLOB_LENGTH 65535
+#define DEFAULT_DATA_FIELD_LEN 100
+#define DOLPHIN_TINY_BLOB_LENGTH 255U
+#define DOLPHIN_BLOB_LENGTH 65535U
+#define DOLPHIN_MEDIUM_BLOB_LENGTH 16777215U
+#define DOLPHIN_LONG_BLOB_LENGTH UINT32_MAX
 #define MAX_EOF_PACKET_LEN 16
 #define MAX_OK_PACKET_LEN 32 // 1 + BYTE_1_LEN + sizeof(uint64) + BYTE_1_LEN + sizeof(uint64) + BYTE_2_LEN + BYTE_2_LEN
 
@@ -403,66 +406,95 @@ void send_field_count_packet(StringInfo buf, int count)
     dq_putmessage(buf->data, buf->len);
 }
 
-void make_dolphin_column_definition(const char *name, char *tableName, dolphin_column_definition* field)
+void make_dolphin_column_definition(const char *name, char *tableName, const char *typeName,
+    dolphin_column_definition* field)
 {
     int rc = memset_s(field, sizeof(dolphin_column_definition), 0, sizeof(dolphin_column_definition));
     securec_check(rc, "", "");
-    // table, org_table (tle->resorigtbl), org_name, character_set, decimals will implement later
+
     field->name = name;
-    field->type = DOLPHIN_TYPE_VAR_STRING; // map to atttypid
-    field->length = DEFAULLT_DATA_FIELD_LEN;
     field->db = u_sess->proc_cxt.MyProcPort->database_name;
     field->table = tableName;
     field->org_table = tableName;
-    field->charsetnr = DOLPHIN_DEFAULT_CHARSETNR;
+
+    if (typeName != NULL && strcmp(typeName, "tinyblob") == 0) {
+        field->length = DOLPHIN_TINY_BLOB_LENGTH;
+    } else if (typeName != NULL && strcmp(typeName, "blob") == 0) {
+        field->length = DOLPHIN_BLOB_LENGTH;
+    } else if (typeName != NULL && strcmp(typeName, "mediumblob") == 0) {
+        field->length = DOLPHIN_MEDIUM_BLOB_LENGTH;
+    } else if (typeName != NULL && strcmp(typeName, "longblob") == 0) {
+        field->length = DOLPHIN_LONG_BLOB_LENGTH;
+    } else {
+        field->type = DOLPHIN_TYPE_VAR_STRING;
+        field->length = DEFAULT_DATA_FIELD_LEN;
+        field->charsetnr = DOLPHIN_DEFAULT_CHARSETNR;
+        return;
+    }
+
+    field->type = DOLPHIN_TYPE_BLOB;
+    field->flags = BLOB_FLAG | BINARY_FLAG;
+    field->charsetnr = COLLATE_BINARY;
 }
 
 void make_dolphin_column_definition(FormData_pg_attribute *attr, char *tableName, char *oriColName,
     dolphin_column_definition* field)
 {
-    // FIELD packet
     int rc = memset_s(field, sizeof(dolphin_column_definition), 0, sizeof(dolphin_column_definition));
     securec_check(rc, "", "");
 
-    // db, table, org_table (tle->resorigtbl), org_name, character_set, decimals will implement later
     field->name = attr->attname.data;
     field->org_name = oriColName;
+
     const TypeItem* item = GetItemByTypeOid(attr->atttypid);
-    switch (item->dolphin_type_id) {
-        // since mysql-jdbc 5.1.47 don't support enum and set.
-        case DOLPHIN_TYPE_ENUM:
-        case DOLPHIN_TYPE_SET: {
-            field->type = DOLPHIN_TYPE_STRING;
-            break;
-        }
-        default: {
-            field->type = item->dolphin_type_id;
-            break;
-        }
-    }
     field->flags = item->flags;
     field->charsetnr = item->charset_flag;
-    if (attr->atttypid != BLOBOID) {
-        field->length = attr->attalign;
-        switch (attr->atttypid) {
-            case BITOID:
-            case INT1OID:
-                field->length = attr->atttypmod;
-                break;
-            case BOOLOID:
-                field->length = attr->attlen;
-                break;
-            case TIMEOID:
-            case TIMESTAMPOID:
-            case TIMESTAMPTZOID:
-                field->decimals = attr->atttypmod == -1 ? MAX_TIME_PRECISION : attr->atttypmod;
-                break;
-            default:
-                break;
-        }
-    } else {
-        field->length = DOLPHIN_BLOB_LENGTH;
+
+    switch (item->dolphin_type_id) {
+        /* MySQL distinguishes binary BLOB result columns by capacity. */
+        case DOLPHIN_TYPE_TINY_BLOB:
+            field->type = DOLPHIN_TYPE_BLOB;
+            field->length = DOLPHIN_TINY_BLOB_LENGTH;
+            return;
+        case DOLPHIN_TYPE_MEDIUM_BLOB:
+            field->type = DOLPHIN_TYPE_BLOB;
+            field->length = DOLPHIN_MEDIUM_BLOB_LENGTH;
+            return;
+        case DOLPHIN_TYPE_LONG_BLOB:
+            field->type = DOLPHIN_TYPE_BLOB;
+            field->length = DOLPHIN_LONG_BLOB_LENGTH;
+            return;
+        /* MySQL JDBC 5.1.47 does not support ENUM and SET. */
+        case DOLPHIN_TYPE_ENUM:
+        case DOLPHIN_TYPE_SET:
+            field->type = DOLPHIN_TYPE_STRING;
+            break;
+        default:
+            field->type = item->dolphin_type_id;
+            break;
     }
+
+    switch (attr->atttypid) {
+        case BLOBOID:
+            field->length = DOLPHIN_BLOB_LENGTH;
+            return;
+        case BITOID:
+        case INT1OID:
+            field->length = attr->atttypmod;
+            return;
+        case BOOLOID:
+            field->length = attr->attlen;
+            return;
+        case TIMEOID:
+        case TIMESTAMPOID:
+        case TIMESTAMPTZOID:
+            field->decimals = attr->atttypmod == -1 ? MAX_TIME_PRECISION : attr->atttypmod;
+            break;
+        default:
+            break;
+    }
+
+    field->length = attr->attalign;
 }
 
 void send_column_definition41_packet(StringInfo buf, dolphin_column_definition *field)
