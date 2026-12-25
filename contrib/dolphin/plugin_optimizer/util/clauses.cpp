@@ -70,6 +70,7 @@
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
+#include "utils/fmgroids.h"
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
@@ -4550,6 +4551,14 @@ static Expr* evaluate_function(Oid funcid, Oid result_type, int32 result_typmod,
      */
     if (funcform->proretset)
         return NULL;
+
+    /*
+     * LAST_INSERT_ID() reads or updates session state and must always run at
+     * execution time, even when its input is a constant.
+     */
+    if (funcid == F_LAST_INSERT_ID_NO_ARGS || funcid == F_LAST_INSERT_ID) {
+        return NULL;
+    }
 
     /*
      * Can't simplify if it returns RECORD.  The immediate problem is that it

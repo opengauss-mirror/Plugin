@@ -598,6 +598,9 @@ int execute_com_stmt_prepare(StringInfo buf)
         dolphin_column_definition column_field;
         /* Use real column attributes for column name, matching COM_QUERY behavior. */
         make_dolphin_column_definition(&psrc->resultDesc->attrs[i], NULL, NULL, &column_field);
+        if (DolphinIsLastInsertIdColumn(psrc, psrc->resultDesc, i)) {
+            DolphinSetLastInsertIdColumnDefinition(&column_field);
+        }
         send_column_definition41_packet(sql, &column_field);
     }
     if (column_count != 0 && !client_dep_eof) {

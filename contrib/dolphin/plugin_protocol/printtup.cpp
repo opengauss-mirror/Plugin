@@ -41,6 +41,7 @@
 #include "miscadmin.h"
 #include "access/heapam.h"
 #include "catalog/pg_proc.h"
+#include "utils/fmgroids.h"
 #include "commands/prepare.h"
 #include "access/datavec/vector.h"
 #include "plugin_utils/float.h"
@@ -58,6 +59,15 @@
 #define BITS_PER_BYTE 8
 #define DEFAULT_ROW_DESC_BUF_LEN 1024
 
+/*
+ * LAST_INSERT_ID() is declared as int16 in openGauss, while MySQL reports it
+ * as BIGINT (unsigned).  Only the protocol metadata and binary value encoding
+ * of these two built-in functions are adjusted, leaving other int16 columns
+ * untouched.
+ */
+#define DOLPHIN_BIGINT_DISPLAY_LENGTH 20
+#define DOLPHIN_UINT64_TEXT_LENGTH 21
+
 typedef struct DolphinColumnDefCacheBuf {
     int column_num;
     bool valid;
@@ -71,12 +81,161 @@ static void printtup_shutdown(DestReceiver *self);
 static void printtup_destroy(DestReceiver *self);
 
 static void FreeDolphinColumnDefinitionCache(DolphinColumnDefCacheBuf *cache);
+
+static bool IsLastInsertIdTarget(TargetEntry *tle)
+{
+    if (tle == NULL || tle->expr == NULL) {
+        return false;
+    }
+    Expr *expr = tle->expr;
+    while (expr != NULL && IsA(expr, RelabelType)) {
+        expr = ((RelabelType *)expr)->arg;
+    }
+    if (expr == NULL || !IsA(expr, FuncExpr)) {
+        return false;
+    }
+    Oid funcid = ((FuncExpr *)expr)->funcid;
+    return funcid == F_LAST_INSERT_ID_NO_ARGS || funcid == F_LAST_INSERT_ID;
+}
+
+static TargetEntry *DolphinGetColumnTargetEntry(List *target_list, int col)
+{
+    ListCell *tlist_item = list_head(target_list);
+    int i = 0;
+
+    while (tlist_item != NULL) {
+        TargetEntry *tle = (TargetEntry *)lfirst(tlist_item);
+        if (!tle->resjunk) {
+            if (i == col) {
+                return tle;
+            }
+            i++;
+        }
+        tlist_item = lnext(tlist_item);
+    }
+    return NULL;
+}
+
 static void DolphinSendColumnDefinition(StringInfo buf, TupleDesc typeinfo, List *targetlist, int16 *formats,
     CachedPlanSource *psrc);
 static void DolphinSendRowDescriptionMessage(StringInfo buf, TupleDesc typeinfo, List *targetlist, int16 *formats,
     CachedPlanSource *psrc = NULL);
 static List *ResolveDolphinRowDescTargetList(CachedPlanSource *psrc, Portal portal, List *fallback_target_list);
 static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs);
+
+typedef struct LastInsertIdColumnCache {
+    bool valid;
+    TupleDesc typeinfo;
+    int natts;
+    bool flags[MaxTupleAttributeNumber];
+} LastInsertIdColumnCache;
+
+typedef struct DolphinPrinttupState {
+    DR_printtup base;
+    LastInsertIdColumnCache last_insert_id;
+} DolphinPrinttupState;
+
+static inline LastInsertIdColumnCache *DolphinGetLastInsertIdCache(DR_printtup *myState)
+{
+    return &((DolphinPrinttupState *)myState)->last_insert_id;
+}
+
+static void ResetLastInsertIdColumnCache(DR_printtup *myState)
+{
+    LastInsertIdColumnCache *cache = DolphinGetLastInsertIdCache(myState);
+    cache->valid = false;
+    cache->typeinfo = NULL;
+    cache->natts = 0;
+}
+
+static void UpdateLastInsertIdColumnCache(DR_printtup *myState, TupleDesc typeinfo, List *targetlist)
+{
+    LastInsertIdColumnCache *cache = DolphinGetLastInsertIdCache(myState);
+    int natts = typeinfo->natts;
+
+    ResetLastInsertIdColumnCache(myState);
+    if (natts > MaxTupleAttributeNumber) {
+        return;
+    }
+    ListCell *cell = list_head(targetlist);
+    for (int col = 0; col < natts; col++) {
+        TargetEntry *tle = NULL;
+        while (cell != NULL) {
+            TargetEntry *candidate = (TargetEntry *)lfirst(cell);
+            cell = lnext(cell);
+            if (!candidate->resjunk) {
+                tle = candidate;
+                break;
+            }
+        }
+        cache->flags[col] = (typeinfo->attrs[col].atttypid == INT16OID) && IsLastInsertIdTarget(tle);
+    }
+    cache->typeinfo = typeinfo;
+    cache->natts = natts;
+    cache->valid = true;
+}
+
+static bool IsLastInsertIdColumn(DR_printtup *myState, TupleDesc typeinfo, int col)
+{
+    LastInsertIdColumnCache *cache = DolphinGetLastInsertIdCache(myState);
+
+    if (typeinfo == NULL || col < 0 || col >= typeinfo->natts ||
+        typeinfo->attrs[col].atttypid != INT16OID) {
+        return false;
+    }
+    if (cache->valid && cache->typeinfo == typeinfo && cache->natts == typeinfo->natts) {
+        return cache->flags[col];
+    }
+    List *targetlist = ResolveDolphinRowDescTargetList(ResolveRowDescPlanSource(myState->portal),
+        myState->portal, myState->target_list);
+    return IsLastInsertIdTarget(DolphinGetColumnTargetEntry(targetlist, col));
+}
+
+static uint64 DolphinGetLastInsertIdValue(Datum binval)
+{
+    int128 value = DatumGetInt128(binval);
+    if (value < 0 || value > (int128)PG_UINT64_MAX) {
+        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+            errmsg("LAST_INSERT_ID() value is out of range for bigint unsigned")));
+    }
+    return (uint64)value;
+}
+
+static void AppendLastInsertIdValue(StringInfo buf, Datum binval)
+{
+    dq_append_int8(buf, DolphinGetLastInsertIdValue(binval));
+}
+
+static void AppendLastInsertIdTextValue(StringInfo buf, Datum binval)
+{
+    char number[DOLPHIN_UINT64_TEXT_LENGTH];
+    pg_ulltoa(DolphinGetLastInsertIdValue(binval), number);
+    dq_append_string_lenenc(buf, number);
+}
+
+void DolphinSetLastInsertIdColumnDefinition(struct dolphin_column_definition *field)
+{
+    const TypeItem *bigint_item = GetItemByTypeOid(INT8OID);
+    if (bigint_item == NULL) {
+        return;
+    }
+    field->type = bigint_item->dolphin_type_id;
+    field->flags = bigint_item->flags | UNSIGNED_FLAG;
+    field->charsetnr = bigint_item->charset_flag;
+    field->length = DOLPHIN_BIGINT_DISPLAY_LENGTH;
+    field->decimals = 0;
+}
+
+bool DolphinIsLastInsertIdColumn(struct CachedPlanSource *psrc, TupleDesc typeinfo, int col)
+{
+    if (psrc == NULL || typeinfo == NULL || col < 0 || col >= typeinfo->natts) {
+        return false;
+    }
+    if (typeinfo->attrs[col].atttypid != INT16OID) {
+        return false;
+    }
+    return IsLastInsertIdTarget(DolphinGetColumnTargetEntry(CachedPlanGetTargetList(psrc), col));
+}
 
 static void spi_sql_proc_dest_destroy(DestReceiver *self);
 static void spi_sql_proc_dest_shutdown(DestReceiver *self);
@@ -100,7 +259,8 @@ DestReceiver* CreateSqlProcSpiDestReciver(CommandDest dest)
     Port* MyProcPort = u_sess->proc_cxt.MyProcPort;
     if (MyProcPort && MyProcPort->protocol_config->fn_printtup_create_DR &&
         MyProcPort->protocol_config->fn_printtup_create_DR == dophin_printtup_create_DR) {
-        DR_printtup *dr = (DR_printtup *)palloc0(sizeof(DR_printtup));
+        DolphinPrinttupState *state = (DolphinPrinttupState *)palloc0(sizeof(DolphinPrinttupState));
+        DR_printtup *dr = &state->base;
         dr->pub.receiveSlot = printtup; /* might get changed later */
         dr->pub.rStartup = printtup_startup;
         dr->pub.rShutdown = printtup_shutdown;
@@ -135,7 +295,8 @@ DestReceiver* CreateSqlProcSpiDestReciver(CommandDest dest)
 
 DestReceiver* dophin_printtup_create_DR(CommandDest dest)
 {
-    DR_printtup *self = (DR_printtup *)palloc0(sizeof(DR_printtup));
+    DolphinPrinttupState *state = (DolphinPrinttupState *)palloc0(sizeof(DolphinPrinttupState));
+    DR_printtup *self = &state->base;
 
     self->pub.receiveSlot = printtup;
     self->pub.sendBatch = printBatch;
@@ -177,17 +338,17 @@ static void printtup_startup(DestReceiver *self, int operation, TupleDesc typein
     DR_printtup *myState = (DR_printtup *)self;
     Portal portal = myState->portal;
     CachedPlanSource *psrc = ResolveRowDescPlanSource(portal);
+    List *target_list = ResolveDolphinRowDescTargetList(psrc, portal, myState->target_list);
 
     /* create buffer to be used for all messages */
     initStringInfo(&myState->buf);
+    UpdateLastInsertIdColumnCache(myState, typeinfo, target_list);
 
     /*
      * If we are supposed to emit row descriptions, then send the tuple
      * descriptor of the tuples.
      */
     if (myState->sendDescrip) {
-        List *target_list = ResolveDolphinRowDescTargetList(psrc, portal, myState->target_list);
-
         myState->pub.sendRowDesc(&myState->buf,
             typeinfo,
             target_list,
@@ -264,6 +425,9 @@ static void DolphinSendColumnDefinition(StringInfo buf, TupleDesc typeinfo, List
         // FIELD packet
         dolphin_column_definition field;
         make_dolphin_column_definition(&attrs[i], NULL, oriColName, &field);
+        if (attrs[i].atttypid == INT16OID && IsLastInsertIdTarget(tle)) {
+            DolphinSetLastInsertIdColumnDefinition(&field);
+        }
         send_column_definition41_packet(buf, &field);
         if (col_def_buf != NULL) {
             old = MemoryContextSwitchTo(psrc->describe_buf_context);
@@ -470,6 +634,10 @@ static void send_textproto(TupleTableSlot *slot, DR_printtup *myState, int natts
         }
 
         Oid typeOid = slot->tts_tupleDescriptor->attrs[i].atttypid;
+        if (IsLastInsertIdColumn(myState, slot->tts_tupleDescriptor, i)) {
+            AppendLastInsertIdTextValue(buf, attr);
+            continue;
+        }
         if (is_binary_type(typeOid)) {
             bytea* barg = DatumGetByteaPP(attr);
             dq_append_string_lenenc(buf, VARDATA_ANY(barg), VARSIZE_ANY_EXHDR(barg));
@@ -518,6 +686,10 @@ static void send_binaryproto(TupleTableSlot *slot, DR_printtup *myState, int nat
         }
         PrinttupAttrInfo *thisState = myState->myinfo + i;
         Datum binval = slot->tts_values[i];
+        if (IsLastInsertIdColumn(myState, desc, i)) {
+            AppendLastInsertIdValue(buf, binval);
+            continue;
+        }
         const TypeItem *item = GetItemByTypeOid(desc->attrs[i].atttypid);
         append_data_by_dolphin_type(item, binval, buf, thisState);
     }
@@ -633,10 +805,11 @@ void printBatch(VectorBatch *batch, DestReceiver *self){
 /* ----------------
  *		printtup_shutdown
  * ----------------
- */static void printtup_shutdown(DestReceiver *self)
+*/static void printtup_shutdown(DestReceiver *self)
 {
     DR_printtup *myState = (DR_printtup *)self;
 
+    ResetLastInsertIdColumnCache(myState);
     if (myState->myinfo != NULL)
         pfree(myState->myinfo);
     myState->myinfo = NULL;
@@ -650,6 +823,7 @@ void printBatch(VectorBatch *batch, DestReceiver *self){
  */
 static void printtup_destroy(DestReceiver *self)
 {
+    ResetLastInsertIdColumnCache((DR_printtup *)self);
     pfree(self);
 }
 
