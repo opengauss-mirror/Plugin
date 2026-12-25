@@ -1,0 +1,7 @@
+# Generated subdirectories
+/log/
+/results/
+/tmp_check/
+build-og/
+__pycache__/
+/build/
