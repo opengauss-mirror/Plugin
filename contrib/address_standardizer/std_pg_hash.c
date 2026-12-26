@@ -1,3 +1,7 @@
+/*
+ * Derived from PostGIS address_standardizer. See COPYING for the MIT license.
+ * The openGauss port ties the standardizer lifetime to the current portal.
+ */
 
 
 /* PostgreSQL headers */

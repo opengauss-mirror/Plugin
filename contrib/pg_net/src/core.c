@@ -1,3 +1,11 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified for openGauss to collect response headers via a libcurl callback
+ * and clean up outstanding requests on worker restart.
+ */
+
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>

@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2020 Michel Pelletier and Contributors
+ * See the pgsodium license in ../LICENSE.
+ *
+ * The openGauss build exports the SQL functions with C linkage.
+ */
+
 #include <postgres.h>
 
 #include <fmgr.h>

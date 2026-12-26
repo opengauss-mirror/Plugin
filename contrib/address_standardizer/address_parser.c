@@ -1,3 +1,8 @@
+/*
+ * Derived from PostGIS address_standardizer. See COPYING for the MIT license.
+ * The openGauss build exports parse_address with C linkage.
+ */
+
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif

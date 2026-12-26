@@ -1,3 +1,8 @@
+/*
+ * Derived from PostGIS address_standardizer. See COPYING for the MIT license.
+ * The openGauss port loads the SPI rules before allocating parser results.
+ */
+
 #include "postgres.h"
 #include "fmgr.h"
 #include "funcapi.h"

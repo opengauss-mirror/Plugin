@@ -15,6 +15,8 @@
  * Paul Vixie          <paul@vix.com>          uunet!decwrl!vixie!paul
  */
 
+/* The openGauss port includes postgres.h before the system headers. */
+
 /* marco 07nov16 [removed code not needed by pg_cron]
  * marco 04sep16 [integrated into pg_cron]
  * vix 26jan87 [RCS has the rest of the log]

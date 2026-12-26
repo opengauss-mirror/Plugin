@@ -1,3 +1,10 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified to use the openGauss ereport macro for libcurl errors.
+ */
+
 #ifndef ERRORS_H
 #define ERRORS_H
 
