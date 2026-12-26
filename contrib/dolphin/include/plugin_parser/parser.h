@@ -44,6 +44,10 @@
 /* Primary entry point for the raw parsing functions */
 extern List* raw_parser(const char* str, List** query_string_locationlist = NULL);
 
+#if defined(DOLPHIN) && !defined(FRONTEND_PARSER)
+extern Bitmapset* DolphinDirectResultParams(Node* raw, const char* sql, const Oid* types, int count);
+#endif
+
 #ifdef FRONTEND_PARSER
 
 class PGClientLogic;

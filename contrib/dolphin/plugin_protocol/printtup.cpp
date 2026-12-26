@@ -76,6 +76,12 @@ typedef struct DolphinColumnDefCacheBuf {
     StringInfoData buf;  /* (4 bytes len + buf) * column_num */
 } DolphinColumnDefCacheBuf;
 
+struct DolphinBoundParams {
+    MemoryContext owner;
+    CachedPlanSource *source;
+    DolphinNumericParam values[FLEXIBLE_ARRAY_MEMBER];
+};
+
 static void printtup_startup(DestReceiver *self, int operation, TupleDesc typeinfo);
 static void printtup_shutdown(DestReceiver *self);
 static void printtup_destroy(DestReceiver *self);
@@ -133,6 +139,7 @@ typedef struct LastInsertIdColumnCache {
 typedef struct DolphinPrinttupState {
     DR_printtup base;
     LastInsertIdColumnCache last_insert_id;
+    const DolphinNumericParam **columns;
 } DolphinPrinttupState;
 
 static inline LastInsertIdColumnCache *DolphinGetLastInsertIdCache(DR_printtup *myState)
@@ -175,6 +182,16 @@ static void UpdateLastInsertIdColumnCache(DR_printtup *myState, TupleDesc typein
     cache->valid = true;
 }
 
+/* Shared plans still provide the original SELECT targets even without a row description cache. */
+static CachedPlanSource *GetDolphinPreparedPlanSource(Portal portal)
+{
+    if (portal == NULL || portal->prepStmtName == NULL || portal->prepStmtName[0] == '\0') {
+        return NULL;
+    }
+    PreparedStatement *stmt = FetchPreparedStatement(portal->prepStmtName, false, true);
+    return stmt ? stmt->plansource : NULL;
+}
+
 static bool IsLastInsertIdColumn(DR_printtup *myState, TupleDesc typeinfo, int col)
 {
     LastInsertIdColumnCache *cache = DolphinGetLastInsertIdCache(myState);
@@ -186,7 +203,7 @@ static bool IsLastInsertIdColumn(DR_printtup *myState, TupleDesc typeinfo, int c
     if (cache->valid && cache->typeinfo == typeinfo && cache->natts == typeinfo->natts) {
         return cache->flags[col];
     }
-    List *targetlist = ResolveDolphinRowDescTargetList(ResolveRowDescPlanSource(myState->portal),
+    List *targetlist = ResolveDolphinRowDescTargetList(GetDolphinPreparedPlanSource(myState->portal),
         myState->portal, myState->target_list);
     return IsLastInsertIdTarget(DolphinGetColumnTargetEntry(targetlist, col));
 }
@@ -265,6 +282,7 @@ DestReceiver* CreateSqlProcSpiDestReciver(CommandDest dest)
         dr->pub.rStartup = printtup_startup;
         dr->pub.rShutdown = printtup_shutdown;
         dr->pub.rDestroy = printtup_destroy;
+        dr->pub.sendRowDesc = DolphinSendRowDescriptionMessage;
         dr->pub.mydest = DestRemote;
         dr->pub.finalizeLocalStream = NULL;
         dr->pub.tmpContext = NULL;
@@ -333,11 +351,72 @@ void dolphin_set_DR_params(DestReceiver *self, List* target_list)
     }
 }
 
+/* All parameters are already populated. This callback identifies our private
+ * paramFetchArg when a portal creates its result receiver. */
+static void DolphinFetchPreparedParam(ParamListInfo params, int paramid)
+{
+    Assert(paramid > 0 && paramid <= params->numParams);
+    Assert(OidIsValid(params->params[paramid - 1].ptype));
+}
+
+DolphinNumericParam *InitDolphinNumericParams(ParamListInfo params, CachedPlanSource *source)
+{
+    DolphinBoundParams *bind = (DolphinBoundParams *)palloc0(
+        offsetof(DolphinBoundParams, values) + params->numParams * sizeof(*bind->values));
+    bind->owner = CurrentMemoryContext;
+    bind->source = source;
+    params->paramFetch = DolphinFetchPreparedParam;
+    params->paramFetchArg = bind;
+    return bind->values;
+}
+
+/* Describe only the bare result columns for which this execution supplied a number. */
+static TupleDesc DescribeDolphinNumericParams(DolphinPrinttupState *receiver, TupleDesc desc,
+    CachedPlanSource *psrc, List *targets)
+{
+    Portal portal = receiver->base.portal;
+    ParamListInfo params = portal ? portal->portalParams : NULL;
+    if (params == NULL || params->paramFetch != DolphinFetchPreparedParam) {
+        return desc;
+    }
+    DolphinBoundParams *bind = (DolphinBoundParams *)params->paramFetchArg;
+    if (bind->owner != portal->heap) {
+        return desc;
+    }
+    if (psrc != bind->source || psrc->resultDesc == NULL || psrc->resultDesc->natts != desc->natts) {
+        return desc;
+    }
+    int column = 0;
+    ListCell *lc;
+    foreach (lc, targets) {
+        TargetEntry *tle = (TargetEntry *)lfirst(lc);
+        if (tle->resjunk) {
+            continue;
+        }
+        int i = column++;
+        if (!IsA(tle->expr, Param)) {
+            continue;
+        }
+        Param *param = (Param *)tle->expr;
+        if (param->paramkind != PARAM_EXTERN || !OidIsValid(bind->values[param->paramid - 1].type)) {
+            continue;
+        }
+        if (receiver->columns == NULL) {
+            desc = CreateTupleDescCopy(desc);
+            receiver->columns = (const DolphinNumericParam **)palloc0(desc->natts * sizeof(*receiver->columns));
+        }
+        receiver->columns[i] = &bind->values[param->paramid - 1];
+        TupleDescInitEntry(desc, i + 1, NameStr(desc->attrs[i].attname), receiver->columns[i]->type, -1, 0);
+    }
+    return desc;
+}
+
 static void printtup_startup(DestReceiver *self, int operation, TupleDesc typeinfo)
 {
-    DR_printtup *myState = (DR_printtup *)self;
+    DolphinPrinttupState *receiver = (DolphinPrinttupState *)self;
+    DR_printtup *myState = &receiver->base;
     Portal portal = myState->portal;
-    CachedPlanSource *psrc = ResolveRowDescPlanSource(portal);
+    CachedPlanSource *psrc = GetDolphinPreparedPlanSource(portal);
     List *target_list = ResolveDolphinRowDescTargetList(psrc, portal, myState->target_list);
 
     /* create buffer to be used for all messages */
@@ -349,11 +428,13 @@ static void printtup_startup(DestReceiver *self, int operation, TupleDesc typein
      * descriptor of the tuples.
      */
     if (myState->sendDescrip) {
-        myState->pub.sendRowDesc(&myState->buf,
-            typeinfo,
-            target_list,
-            portal != NULL ? portal->formats : NULL,
-            psrc);
+        TupleDesc wireDesc = DescribeDolphinNumericParams(receiver, typeinfo, psrc, target_list);
+        bool hasPrivateDesc = wireDesc != typeinfo;
+        myState->pub.sendRowDesc(&myState->buf, wireDesc, target_list, portal ? portal->formats : NULL,
+            hasPrivateDesc ? NULL : psrc);
+        if (hasPrivateDesc) {
+            FreeTupleDesc(wireDesc);
+        }
     }
 }
 
@@ -661,6 +742,8 @@ static void send_binaryproto(TupleTableSlot *slot, DR_printtup *myState, int nat
 {
     TupleDesc desc = slot->tts_tupleDescriptor;
 
+    const DolphinNumericParam **columns = ((DolphinPrinttupState *)myState)->columns;
+
     // [0x00] packet header
     dq_append_int1(buf, 0x00);
 
@@ -682,6 +765,10 @@ static void send_binaryproto(TupleTableSlot *slot, DR_printtup *myState, int nat
     // values for non-null columns
     for (int i = 0; i < natts; i++) {
         if (slot->tts_isnull[i] || desc->attrs[i].attisdropped) {
+            continue;
+        }
+        if (columns != NULL && columns[i] != NULL) {
+            append_data_by_dolphin_type(GetItemByTypeOid(columns[i]->type), columns[i]->value, buf);
             continue;
         }
         PrinttupAttrInfo *thisState = myState->myinfo + i;
@@ -807,7 +894,9 @@ void printBatch(VectorBatch *batch, DestReceiver *self){
  * ----------------
 */static void printtup_shutdown(DestReceiver *self)
 {
-    DR_printtup *myState = (DR_printtup *)self;
+    DolphinPrinttupState *receiver = (DolphinPrinttupState *)self;
+    DR_printtup *myState = &receiver->base;
+    pfree_ext(receiver->columns);
 
     ResetLastInsertIdColumnCache(myState);
     if (myState->myinfo != NULL)

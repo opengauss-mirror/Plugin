@@ -56,6 +56,61 @@
 #endif
 
 extern void resetOperatorPlusFlag();
+#ifdef DOLPHIN
+/* A MySQL ? has its own parameter number. Dolphin also accepts reusable $n
+ * and :name markers; every occurrence must be a direct target in that case. */
+Bitmapset* DolphinDirectResultParams(Node* raw, const char* sql, const Oid* types, int count)
+{
+    if (count == 0 || !IsA(raw, SelectStmt)) {
+        return NULL;
+    }
+    Bitmapset* direct = NULL;
+    int* projectedUses = NULL;
+    List* targets = ((SelectStmt*)raw)->targetList;
+    ListCell* lc;
+    foreach (lc, targets) {
+        Node* expr = ((ResTarget*)lfirst(lc))->val;
+        if (!IsA(expr, ParamRef)) {
+            continue;
+        }
+        int i = ((ParamRef*)expr)->number - 1;
+        if (i < 0 || i >= count || types[i] != TEXTOID) {
+            continue;
+        }
+        if (direct == NULL && strpbrk(sql, "$:") != NULL) {
+            projectedUses = (int*)palloc0(count * sizeof(int));
+        }
+        direct = bms_add_member(direct, i);
+        if (projectedUses != NULL) {
+            ++projectedUses[i];
+        }
+    }
+    if (projectedUses == NULL) {
+        return direct;
+    }
+
+    /* Count actual tokens, including references which analysis folds away. */
+    core_yy_extra_type extra = {};
+    core_yyscan_t scanner = scanner_init(sql, &extra, &ScanKeywords, ScanKeywordTokens);
+    core_YYSTYPE value;
+    YYLTYPE location;
+    int token;
+    while ((token = core_yylex(&value, &location, scanner)) != 0) {
+        if (token != PARAM || value.ival <= 0 || value.ival > count) {
+            continue;
+        }
+        int i = value.ival - 1;
+        --projectedUses[i];
+        if (projectedUses[i] < 0) {
+            direct = bms_del_member(direct, i);
+        }
+    }
+    scanner_finish(scanner);
+    pfree(projectedUses);
+    return direct;
+}
+#endif
+
 
 static bool is_prefer_parse_cursor_parentheses_as_expr()
 {

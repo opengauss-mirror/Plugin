@@ -587,6 +587,8 @@ void SaveCachedInputStmtParamTypes(int32 stmt_id, InputStmtParam* value)
     bool found = false;
     HashEntryStmtParamType *entry = b_stmt_input_insert(GetSessionContext()->b_stmtInputTypeHash, stmt_id, &found);
     if (found) {
+        /* New wire types belong to the same prepared statement. */
+        value->directParams = entry->value->directParams;
         pfree_ext(entry->value->itypes);
         pfree_ext(entry->value);
     }

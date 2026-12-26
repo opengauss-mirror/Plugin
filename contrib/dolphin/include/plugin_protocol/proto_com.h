@@ -23,6 +23,7 @@
 #define _PROTO_COM
 
 #include "c.h"
+#include "nodes/bitmapset.h"
 #include "utils/hashutils.h"
 
 typedef struct dolphin_proto_ctx {
@@ -280,6 +281,7 @@ typedef struct HashEntryTypoid2TypeItem {
 typedef struct InputStmtParam {
     uint32* itypes;
     uint32 count;
+    Bitmapset* directParams;
 } InputStmtParam;
 
 typedef struct HashEntryStmtParamType {

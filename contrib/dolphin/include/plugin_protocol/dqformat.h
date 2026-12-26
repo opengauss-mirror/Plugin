@@ -103,6 +103,7 @@ typedef struct proto_tm {
 
 typedef struct com_stmt_param {
     proto_data_type type;
+    uint32 wireType;
     union {
         const char *text;
         uint64 i8;
@@ -120,6 +121,7 @@ typedef struct com_stmt_param {
     } value;
     int length;
     bool has_length;
+    bool directResult;
 } com_stmt_param;
 
 typedef struct com_stmt_exec_request {
