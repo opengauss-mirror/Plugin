@@ -1,3 +1,10 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified to use openGauss background workers and thread-local settings.
+ */
+
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>

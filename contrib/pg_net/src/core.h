@@ -1,3 +1,10 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified for openGauss to declare the worker request cleanup function.
+ */
+
 #ifndef CORE_H
 #define CORE_H
 

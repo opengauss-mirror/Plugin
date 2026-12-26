@@ -15,6 +15,8 @@
  * Paul Vixie          <paul@vix.com>          uunet!decwrl!vixie!paul
  */
 
+/* The openGauss port makes LineNumber thread-local. */
+
 /* cron.h - header for vixie's cron
  *
  * $Id: cron.h,v 2.10 1994/01/15 20:43:43 vixie Exp $

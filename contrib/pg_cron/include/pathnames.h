@@ -15,6 +15,8 @@
  * Paul Vixie          <paul@vix.com>          uunet!decwrl!vixie!paul
  */
 
+/* The openGauss port reformatted comments and removed the disabled LOG_FILE definition. */
+
 /*
  * $Id: pathnames.h,v 1.3 1994/01/15 20:43:43 vixie Exp $
  */

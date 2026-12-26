@@ -1,3 +1,10 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified for openGauss to keep each worker's timer state thread-local.
+ */
+
 #include <stddef.h>
 #include <errno.h>
 #include <unistd.h>

@@ -1,3 +1,11 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified for openGauss to validate and load the root key at startup
+ * and share it read-only across worker threads.
+ */
+
 #include <postgres.h>
 
 #include <sodium.h>

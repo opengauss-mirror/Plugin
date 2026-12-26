@@ -1,3 +1,10 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified to include the openGauss compatibility headers.
+ */
+
 #ifndef PG_PRELUDE_H
 #define PG_PRELUDE_H
 

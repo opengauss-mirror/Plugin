@@ -1,3 +1,11 @@
+/*
+ * Copyright 2021 Supabase
+ * Licensed under the Apache License, Version 2.0 (see ../LICENSE).
+ *
+ * Modified for openGauss to export SQL functions with C linkage and
+ * release libcurl buffers after converting URLs to text.
+ */
+
 #include "pg_prelude.h"
 #include "curl_prelude.h"
 #include "util.h"

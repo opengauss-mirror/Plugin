@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2020 Michel Pelletier and Contributors
+ * See the pgsodium license in ../LICENSE.
+ *
+ * The openGauss port uses memory context callbacks with shared_ptr arguments.
+ */
+
 #ifndef PGSODIUM_H
 #define PGSODIUM_H
 

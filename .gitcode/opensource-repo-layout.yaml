@@ -1,5 +1,5 @@
-# Third-party component licenses and attributions are recorded in the repository notice.
-# Upstream entries identify verified original imports elsewhere in the repository.
+# See the component licenses and repository notice for third-party terms.
+# Upstream files include original sources and adaptations that retain their license.
 project: opengauss/Plugin
 version: '1.0'
 directories:
@@ -37,8 +37,24 @@ directories:
     type: test
   - path: ./contrib/dolphin/server_fastcheck/
     type: test
+  - path: ./contrib/hypopg/docs/
+    type: docs
   - path: ./contrib/orafce/
     type: third_party
+  - path: ./contrib/pg_net/test/
+    type: test
+  - path: ./contrib/pgaudit/test/
+    type: test
+  - path: ./contrib/pgmq/images/
+    type: upstream
+  - path: ./contrib/pgmq/pgmq-rs/
+    type: upstream
+  - path: ./contrib/pgmq/tembo-pgmq-python/
+    type: upstream
+  - path: ./contrib/pgtap/test/
+    type: test
+  - path: ./contrib/pgtap/tools/
+    type: upstream
   - path: ./contrib/spq_plugin/include/spq_optimizer_util/
     type: third_party
   - path: ./contrib/spq_plugin/build/
@@ -146,4 +162,173 @@ files:
   - path: "./contrib/pg_hashids/hashids.h"
     type: upstream
   - path: "./contrib/pg_hashids/pg_hashids.cpp"
+    type: upstream
+  # Extensions imported in 3e56aa30d. Keep new openGauss files in scope.
+  # PostGIS 3.3.7 address_standardizer, including the generated address tables.
+  - path: "./contrib/address_standardizer/address_parser.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/address_standardizer.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/analyze.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/err_param.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/export.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/gamma.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/gamma.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/hash.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/hash.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/khash.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/lexicon.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/pagc_api.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/pagc_common.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/pagc_std_api.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/pagc_tools.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/pagc_tools.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/parseaddress-api.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/parseaddress-api.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/parseaddress-regex.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/parseaddress-stcities.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/standard.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/std_pg_hash.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/std_pg_hash.h"
+    type: upstream
+  - path: "./contrib/address_standardizer/test_main.c"
+    type: upstream
+  - path: "./contrib/address_standardizer/tokenize.c"
+    type: upstream
+  # pgsql-http 1.6.0 and HypoPG 1.4.1.
+  - path: "./contrib/http/http.c"
+    type: upstream
+  - path: "./contrib/hypopg/hypopg.c"
+    type: upstream
+  - path: "./contrib/hypopg/hypopg_index.c"
+    type: upstream
+  - path: "./contrib/hypopg/import/hypopg_import.c"
+    type: upstream
+  - path: "./contrib/hypopg/import/hypopg_import_index.c"
+    type: upstream
+  - path: "./contrib/hypopg/include/hypopg.h"
+    type: upstream
+  - path: "./contrib/hypopg/include/hypopg_import.h"
+    type: upstream
+  - path: "./contrib/hypopg/include/hypopg_import_index.h"
+    type: upstream
+  - path: "./contrib/hypopg/include/hypopg_index.h"
+    type: upstream
+  # pg_cron 1.6.4, including the Vixie cron sources.
+  - path: "./contrib/pg_cron/include/bitstring.h"
+    type: upstream
+  - path: "./contrib/pg_cron/include/cron.h"
+    type: upstream
+  - path: "./contrib/pg_cron/include/cron_job.h"
+    type: upstream
+  - path: "./contrib/pg_cron/include/job_metadata.h"
+    type: upstream
+  - path: "./contrib/pg_cron/include/pathnames.h"
+    type: upstream
+  - path: "./contrib/pg_cron/include/pg_cron.h"
+    type: upstream
+  - path: "./contrib/pg_cron/include/task_states.h"
+    type: upstream
+  - path: "./contrib/pg_cron/src/entry.c"
+    type: upstream
+  - path: "./contrib/pg_cron/src/job_metadata.c"
+    type: upstream
+  - path: "./contrib/pg_cron/src/misc.c"
+    type: upstream
+  - path: "./contrib/pg_cron/src/pg_cron.c"
+    type: upstream
+  - path: "./contrib/pg_cron/src/task_states.c"
+    type: upstream
+  # pg_net 0.19.5.
+  - path: "./contrib/pg_net/src/core.c"
+    type: upstream
+  - path: "./contrib/pg_net/src/core.h"
+    type: upstream
+  - path: "./contrib/pg_net/src/curl_prelude.h"
+    type: upstream
+  - path: "./contrib/pg_net/src/errors.c"
+    type: upstream
+  - path: "./contrib/pg_net/src/errors.h"
+    type: upstream
+  - path: "./contrib/pg_net/src/event.c"
+    type: upstream
+  - path: "./contrib/pg_net/src/event.h"
+    type: upstream
+  - path: "./contrib/pg_net/src/pg_prelude.h"
+    type: upstream
+  - path: "./contrib/pg_net/src/util.c"
+    type: upstream
+  - path: "./contrib/pg_net/src/util.h"
+    type: upstream
+  - path: "./contrib/pg_net/src/worker.c"
+    type: upstream
+  # pg_repack 1.5.2, including its pgut library and tablespace setup script.
+  - path: "./contrib/pg_repack/bin/pg_repack.c"
+    type: upstream
+  - path: "./contrib/pg_repack/bin/pgut/pgut-fe.c"
+    type: upstream
+  - path: "./contrib/pg_repack/bin/pgut/pgut-fe.h"
+    type: upstream
+  - path: "./contrib/pg_repack/bin/pgut/pgut.c"
+    type: upstream
+  - path: "./contrib/pg_repack/bin/pgut/pgut.h"
+    type: upstream
+  - path: "./contrib/pg_repack/lib/pgut/pgut-be.h"
+    type: upstream
+  - path: "./contrib/pg_repack/lib/pgut/pgut-spi.c"
+    type: upstream
+  - path: "./contrib/pg_repack/lib/pgut/pgut-spi.h"
+    type: upstream
+  - path: "./contrib/pg_repack/lib/repack.c"
+    type: upstream
+  - path: "./contrib/pg_repack/regress/create_tablespaces.sh"
+    type: upstream
+  # pgAudit 17.1 and the pgjwt test script.
+  - path: "./contrib/pgaudit/pgaudit.c"
+    type: upstream
+  - path: "./contrib/pgjwt/test.sh"
+    type: upstream
+  # Supabase Vault 0.3.1, including pgsodium and libsodium code.
+  - path: "./contrib/supabase_vault/src/crypto_aead_det_xchacha20.c"
+    type: upstream
+  - path: "./contrib/supabase_vault/src/crypto_aead_det_xchacha20.h"
+    type: upstream
+  - path: "./contrib/supabase_vault/src/pgsodium.c"
+    type: upstream
+  - path: "./contrib/supabase_vault/src/pgsodium.h"
+    type: upstream
+  - path: "./contrib/supabase_vault/src/supabase_vault.c"
+    type: upstream
+  # PostgreSQL 17 contrib modules.
+  - path: "./contrib/pg_prewarm/autoprewarm.c"
+    type: upstream
+  - path: "./contrib/pg_prewarm/pg_prewarm.c"
+    type: upstream
+  - path: "./contrib/pg_visibility/pg_visibility.c"
+    type: upstream
+  - path: "./contrib/tsm_system_rows/tsm_system_rows.c"
+    type: upstream
+  - path: "./contrib/tsm_system_time/tsm_system_time.c"
+    type: upstream
+  - path: "./contrib/uuid-ossp/uuid-ossp.c"
     type: upstream

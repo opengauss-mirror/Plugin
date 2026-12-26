@@ -15,6 +15,8 @@
  * Paul Vixie          <paul@vix.com>          uunet!decwrl!vixie!paul
  */
 
+/* The openGauss port removed the C auto storage class in get_range for C++ compatibility. */
+
 /* marco 04sep16 [integrated into pg_cron]
  * vix 26jan87 [RCS'd; rest of log is in RCS file]
  * vix 01jan87 [added line-level error recovery]
