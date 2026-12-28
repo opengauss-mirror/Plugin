@@ -12,7 +12,6 @@ pg_net 将 HTTP 请求写入数据库队列，在事务提交后由后台 worker
 - 不能在登记请求的未提交事务中等待该请求响应，worker 尚不可见该行。
 - HTTP/HTTPS 能力受 libcurl、TLS、证书及网络出口配置约束。
 - A 模式需保留空字符串语义时，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

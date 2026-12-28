@@ -11,7 +11,6 @@ pg_cron registers recurring SQL jobs, schedules them in the background, and reco
 - Background-worker mode does not support explicit transaction control inside a job.
 - Each job runs serially; later triggers wait for an unfinished run. Different jobs are limited by total concurrency and available worker resources.
 - Scheduling starts only on a primary node in normal writable operation. Successful registration does not mean the SQL has executed successfully.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

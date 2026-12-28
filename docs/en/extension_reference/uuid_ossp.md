@@ -11,7 +11,6 @@ uuid-ossp provides UUID generators and standard namespace constants, extension v
 - v3/v5 use the original encoded name bytes without case or Unicode normalization. They do not protect secrets.
 - Random UUIDs do not replace database uniqueness constraints.
 - A compatibility mode converts empty strings to NULL by default; strict functions therefore return NULL.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

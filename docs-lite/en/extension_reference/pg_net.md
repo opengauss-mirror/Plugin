@@ -12,7 +12,6 @@ pg_net queues HTTP requests in the database and sends them asynchronously throug
 - Do not wait for a response inside the uncommitted transaction registering its request: the worker cannot see that row yet.
 - HTTP/HTTPS capabilities depend on libcurl, TLS, certificates, and outbound network configuration.
 - To preserve empty strings in A mode, add accept_empty_str to behavior_compat_options while retaining existing options.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

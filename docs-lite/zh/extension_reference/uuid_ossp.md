@@ -11,7 +11,6 @@ uuid-ossp 提供 UUID 生成函数和标准命名空间常量，扩展版本为 
 - v3/v5 按名称的原始编码字节生成，不进行大小写或 Unicode 归一化，也不用于秘密保护。
 - 随机 UUID 不替代数据库唯一约束。
 - A 兼容模式默认将空字符串转换为 NULL，严格函数相应返回 NULL。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

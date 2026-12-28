@@ -11,7 +11,6 @@ address_standardizer 将地址解析为结构化字段，并根据词典、地�
 - 随附美国词典和规则不包含中国省市区街道模型，本次不提供中国地址标准化能力。
 - 调用者需有函数、schema 使用权限及词典、地名、规则表的 SELECT 权限。
 - A 模式使用前需保留空字符串语义，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

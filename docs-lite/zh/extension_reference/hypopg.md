@@ -12,7 +12,6 @@ hypopg 在当前会话中登记假想索引，使 EXPLAIN 可以评估索引存�
 - 仅普通 EXPLAIN 使用假想索引；实际 SELECT、EXECUTE 和 EXPLAIN ANALYZE 使用真实可执行计划。
 - 唯一假想索引不会为真实写入提供唯一性约束。
 - openGauss 有同名内置函数，必须通过扩展 schema 限定名称。本页统一使用 hypo。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

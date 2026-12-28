@@ -12,7 +12,6 @@ http enables synchronous HTTP/HTTPS requests from SQL, returning status codes, r
 - A schema can be selected at creation, but moving the entire extension with SET SCHEMA afterward is unsupported.
 - HTTPS requires matching libcurl/TLS runtime components and trusted certificates. Administrators must control execution privileges and outbound network access.
 - To preserve empty strings in A mode, add accept_empty_str to behavior_compat_options while retaining existing options.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

@@ -11,7 +11,6 @@ address_standardizer_data_us supplies US lexicons, place names, and rules for ad
 - A schema can be selected at creation, but moving the entire extension with ALTER EXTENSION SET SCHEMA is unsupported because of native sequence-migration limitations.
 - Removing the extension deletes its lexicon tables and user-added rows; back up first.
 - In A mode, preserve empty strings before creation/use by adding accept_empty_str to behavior_compat_options while retaining existing options.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

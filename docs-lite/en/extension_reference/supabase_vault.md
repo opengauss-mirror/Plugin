@@ -11,7 +11,6 @@ supabase_vault stores passwords, tokens, and other secrets using authenticated e
 - The decrypted view uses object-level grants, not per-row key isolation. Users with full decryption privileges can read secrets through the view.
 - key_id retains upstream compatibility behavior, without providing complete pgsodium key management.
 - In A mode, preserve empty strings before creating or calling the extension: add accept_empty_str to behavior_compat_options while retaining existing options.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
