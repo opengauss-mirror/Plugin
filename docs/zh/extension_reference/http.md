@@ -12,7 +12,6 @@ http 使 SQL 能够同步发起 HTTP/HTTPS 请求，返回状态码、响应头�
 - 支持创建时指定 schema，安装后不支持整体 SET SCHEMA。
 - HTTPS 依赖匹配的 libcurl/TLS 运行环境及受信证书；管理员需控制执行权限和网络出口。
 - A 模式需要保留空字符串语义时，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

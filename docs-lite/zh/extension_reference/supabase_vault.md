@@ -11,7 +11,6 @@ supabase_vault 通过认证加密保存密码、令牌等秘密，并为授权�
 - 解密视图采用对象级授权，不提供按行密钥隔离；获得完整解密授权的用户可以读取视图中的秘密。
 - key_id 参数保留上游兼容行为，不提供完整的 pgsodium 密钥管理能力。
 - A 模式创建扩展及调用时需保留空字符串语义，在 behavior_compat_options 中加入 accept_empty_str，并保留已有其他选项。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

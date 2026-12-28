@@ -12,7 +12,6 @@ hypopg registers hypothetical indexes in the current session so EXPLAIN can esti
 - Only plain EXPLAIN uses hypothetical indexes. Actual SELECT, EXECUTE, and EXPLAIN ANALYZE use real executable plans.
 - A unique hypothetical index does not enforce uniqueness on actual writes.
 - openGauss has built-in functions with the same names. Qualify extension functions with their schema; this page consistently uses hypo.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

@@ -11,7 +11,6 @@ address_standardizer parses addresses into structured fields and standardizes th
 - The included US lexicons and rules do not model Chinese provinces, cities, districts, and streets. Chinese address standardization is not provided in this port.
 - Callers need function and schema usage privileges plus SELECT on lexicon, place-name, and rule tables.
 - In A mode, preserve empty strings before use by adding accept_empty_str to behavior_compat_options while retaining existing options.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

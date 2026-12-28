@@ -12,7 +12,6 @@ pgaudit writes session and object-access activity to structured server audit log
 - When a request contains multiple SQL statements, audit text may contain the entire request rather than only the current statement.
 - The extension adds neither SQL syntax unsupported by the database nor a built-in audit-results table.
 - SQL and parameter logs may contain sensitive data. Control logging scope, access, and retention.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
