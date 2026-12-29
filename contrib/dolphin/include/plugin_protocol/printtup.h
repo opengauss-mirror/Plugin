@@ -40,6 +40,8 @@
 #include "postgres.h"
 #include "tcop/dest.h"
 #include "access/printtup.h"
+#include "utils/plancache.h"
+#include "plugin_protocol/proto_com.h"
 
 extern DestReceiver* dophin_printtup_create_DR(CommandDest dest);
 extern void dolphin_set_DR_params(DestReceiver *self, List *target_list);
@@ -47,6 +49,8 @@ extern void spi_sql_proc_dest_startup(DestReceiver* self, int operation, TupleDe
 extern void SetSqlProcSpiStmtParams(DestReceiver *self, SPIPlanPtr plan);
 extern void spi_sql_proc_dest_printtup(TupleTableSlot *slot, DestReceiver *self);
 extern DestReceiver* CreateSqlProcSpiDestReciver(CommandDest dest);
+extern bool DolphinIsLastInsertIdColumn(struct CachedPlanSource *psrc, TupleDesc typeinfo, int col);
+extern void DolphinSetLastInsertIdColumnDefinition(struct dolphin_column_definition *field);
 
 struct DR_Dolphin_proc_printtup {
     DestReceiver dest;
