@@ -58,6 +58,69 @@ public class MySQLJdbcPrepareTest {
         }
     }
 
+    private static void testParameterResultTypes(Connection connection, Statement statement) throws SQLException {
+        double precise = 1.2345678901234567;
+        try (PreparedStatement ps = connection.prepareStatement("SELECT ? AS value")) {
+            System.out.println("prepare:" + ps.getMetaData().getColumnTypeName(1));
+            for (double value : new double[] {42, -17, 0, 3.25, precise, -0.0}) {
+                ps.setDouble(1, value);
+                print_res(ps.executeQuery());
+            }
+            ps.setNull(1, java.sql.Types.DOUBLE);
+            print_res(ps.executeQuery());
+            ps.setString(1, "003.25");
+            print_res(ps.executeQuery());
+            ps.setDouble(1, 42);
+            print_res(ps.executeQuery());
+        }
+
+        try (PreparedStatement ps = connection.prepareStatement("SELECT CAST(? AS TEXT) AS value")) {
+            ps.setDouble(1, 42);
+            print_res(ps.executeQuery());
+        }
+        try (PreparedStatement ps = connection.prepareStatement("SELECT CAST(? AS SIGNED) AS value")) {
+            ps.setDouble(1, 42);
+            print_res(ps.executeQuery());
+        }
+        try (PreparedStatement ps = connection.prepareStatement("SELECT ? AS direct, CAST(? AS TEXT) AS label")) {
+            ps.setDouble(1, 3.25);
+            ps.setDouble(2, 42);
+            print_res(ps.executeQuery());
+        }
+        try (PreparedStatement ps = connection.prepareStatement("SELECT $1 AS a, $1 AS b")) {
+            ps.setDouble(1, precise);
+            print_res(ps.executeQuery());
+        }
+        try (PreparedStatement ps = connection.prepareStatement("SELECT $1 AS a, CAST($1 AS TEXT) AS b")) {
+            ps.setDouble(1, 42);
+            print_res(ps.executeQuery());
+        }
+
+        statement.executeUpdate("CREATE TEMP TABLE issue1666_items (price int)");
+        statement.executeUpdate("INSERT INTO issue1666_items VALUES (31), (84)");
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT ? AS value, LAST_INSERT_ID(17) AS id, price FROM issue1666_items ORDER BY price")) {
+            ps.setDouble(1, precise);
+            print_res(ps.executeQuery());
+            ps.setString(1, "003.25");
+            print_res(ps.executeQuery());
+        }
+        statement.executeUpdate("DROP TABLE issue1666_items");
+
+        // SELECT INTO must keep the inferred column type for subsequent inserts.
+        try (PreparedStatement ps = connection.prepareStatement("SELECT ? AS value INTO TEMP TABLE issue1666_saved")) {
+            ps.setDouble(1, 42);
+            ps.execute();
+        }
+        try (PreparedStatement ps = connection.prepareStatement("INSERT INTO issue1666_saved VALUES (?)")) {
+            ps.setString(1, "invoice");
+            ps.executeUpdate();
+        }
+        print_res(statement.executeQuery("SELECT value FROM issue1666_saved ORDER BY value"));
+        statement.executeUpdate("DROP TABLE issue1666_saved");
+        print_res(statement.executeQuery("SELECT 42 AS value"));
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length >= 5) {
             host = args[0];
@@ -87,6 +150,7 @@ public class MySQLJdbcPrepareTest {
              Statement statement = connection.createStatement()) {
             ResultSet resultSet;
             ResultSetMetaData resultSetMetaData;
+            testParameterResultTypes(connection, statement);
             statement.executeUpdate("set dolphin.transform_unknown_param_type_as_column_type_first = false;");
             statement.executeUpdate("drop table if exists t3");
             statement.executeUpdate("create table t3 (" +

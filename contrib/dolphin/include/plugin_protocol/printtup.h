@@ -43,6 +43,12 @@
 #include "utils/plancache.h"
 #include "plugin_protocol/proto_com.h"
 
+struct DolphinNumericParam {
+    Oid type;
+    Datum value;
+};
+
+extern DolphinNumericParam *InitDolphinNumericParams(ParamListInfo params, CachedPlanSource *source);
 extern DestReceiver* dophin_printtup_create_DR(CommandDest dest);
 extern void dolphin_set_DR_params(DestReceiver *self, List *target_list);
 extern void spi_sql_proc_dest_startup(DestReceiver* self, int operation, TupleDesc typeinfo);

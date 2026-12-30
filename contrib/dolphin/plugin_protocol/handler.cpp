@@ -32,8 +32,10 @@
 #include "plugin_utils/varlena.h"
 #include "plugin_utils/int8.h"
 #include "plugin_postgres.h"
+#include "plugin_parser/parser.h"
 #include "plugin_protocol/dqformat.h"
 #include "plugin_protocol/handler.h"
+#include "plugin_protocol/printtup.h"
 #include "plugin_protocol/auth.h"
 
 #include "instruments/instr_handle_mgr.h"
@@ -568,14 +570,34 @@ int execute_com_stmt_prepare(StringInfo buf)
     CachedPlanSource *psrc = NULL;
     PreparedStatement *pstmt = NULL;
     bool client_dep_eof = GetSessionContext()->Conn_Mysql_Info->client_capabilities & CLIENT_DEPRECATE_EOF;
-    int32 statement_id = gs_atomic_add_32(&g_proto_ctx.statement_id, 1);
+    uint32 statement_id = gs_atomic_add_32(&g_proto_ctx.statement_id, 1);
     char stmt_name[NAMEDATALEN];
-    int rc = sprintf_s(stmt_name, NAMEDATALEN, "%s%d", DOLPHIN_PROTOCOL_STMT_NAME_PREFIX, statement_id);
+    int rc = sprintf_s(stmt_name, NAMEDATALEN, "%s%u", DOLPHIN_PROTOCOL_STMT_NAME_PREFIX, statement_id);
     securec_check_ss(rc, "", "");
 
     exec_pre_parse_message();
     exec_parse_message(client_sql, stmt_name, NULL, NULL, NULL, 0, false);
     get_prepared_statement(stmt_name, &pstmt, &psrc);
+    PG_TRY();
+    {
+        if (psrc->resultDesc != NULL) {
+            Bitmapset* direct = DolphinDirectResultParams(psrc->raw_parse_tree, client_sql, psrc->param_types,
+                psrc->num_params);
+            if (!bms_is_empty(direct)) {
+                AutoContextSwitch active(u_sess->cache_mem_cxt);
+                InputStmtParam* params = (InputStmtParam*)palloc0(sizeof(InputStmtParam));
+                params->directParams = bms_copy(direct);
+                SaveCachedInputStmtParamTypes(statement_id, params);
+            }
+        }
+    }
+    PG_CATCH();
+    {
+        DropPreparedStatement(stmt_name, false);
+        remove_cached_stmt_data(&statement_id);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
     int column_count = psrc->resultDesc == NULL ? 0 : psrc->resultDesc->natts;
     int param_count = psrc->num_params;
 
@@ -659,9 +681,6 @@ void dolphin_get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* p
     MemoryContext oldCtx = MemoryContextSwitchTo(paramCtx);
     if (*params == NULL) {
         *params = (ParamListInfo)palloc(offsetof(ParamListInfoData, params) + numParams * sizeof(ParamExternData));
-        /* we have static list of params, so no hooks needed */
-        (*params)->paramFetch = NULL;
-        (*params)->paramFetchArg = NULL;
         (*params)->parserSetup = NULL;
         (*params)->parserSetupArg = NULL;
         (*params)->params_need_process = false;
@@ -670,42 +689,72 @@ void dolphin_get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* p
         (*params)->params_lazy_bind = false;
     }
 
+    (*params)->paramFetch = NULL;
+    (*params)->paramFetchArg = NULL;
+
     MemoryContextSwitchTo(valueCtx);
+    DolphinNumericParam* wireValues = NULL;
     com_stmt_param *param = (com_stmt_param *)pqBindMessage->pvalue;
     for (int i = 0; i < numParams; i++) {
+        bool direct = param[i].directResult;
+        bool isUnsigned = (param[i].wireType & 0x8000) != 0;
         bool isNull = false;
         Datum pval = 0;
         Oid ptype = psrc->param_types[i];
         Oid sendType = InvalidOid;
         switch (param[i].type) {
             case TYPE_STRING: {
-                if (param[i].value.text) {
-                    int efflen = param[i].has_length ? param[i].length : (int)strlen(param[i].value.text);
-                    pval = stringtype_input(ptype, (char*)param[i].value.text, efflen);
-                } else {
+                char* str = (char*)param[i].value.text;
+                if (str == NULL) {
                     isNull = true;
+                    break;
                 }
+                int efflen = param[i].has_length ? param[i].length : (int)strlen(str);
+                uint32 type = param[i].wireType & 0xff;
+                if (direct && (type == DOLPHIN_TYPE_DECIMAL || type == DOLPHIN_TYPE_NEWDECIMAL)) {
+                    sendType = NUMERICOID;
+                }
+                pval = stringtype_input(OidIsValid(sendType) ? sendType : ptype, str, efflen);
                 break;
             }
             case TYPE_INT1: {
-                sendType = INT1OID;
-                pval = Int8GetDatum(param[i].value.i1);
+                if (!direct) {
+                    sendType = INT1OID;
+                    pval = Int8GetDatum(param[i].value.i1);
+                    break;
+                }
+                sendType = isUnsigned ? UINT8OID : INT8OID;
+                pval = Int64GetDatum(isUnsigned ? param[i].value.i1 : (int8)param[i].value.i1);
                 break;
             }
             case TYPE_INT2:
             case TYPE_INT4: {
-                sendType = INT4OID;
-                pval = Int32GetDatum(param[i].value.i4);
+                if (!direct) {
+                    sendType = INT4OID;
+                    pval = Int32GetDatum(param[i].value.i4);
+                    break;
+                }
+                sendType = isUnsigned ? UINT8OID : INT8OID;
+                int64 value = param[i].value.i4;
+                if (!isUnsigned) {
+                    value = param[i].type == TYPE_INT2 ? (int16)value : (int32)value;
+                }
+                pval = Int64GetDatum(value);
                 break;
             }
             case TYPE_INT8: {
-                sendType = INT8OID;
+                sendType = direct && isUnsigned ? UINT8OID : INT8OID;
                 pval = Int64GetDatum(param[i].value.i8);
                 break;
             }
             case TYPE_FLOAT: {
-                sendType = FLOAT4OID;
-                pval = Float4GetDatum(param[i].value.f.f4);
+                if (!direct) {
+                    sendType = FLOAT4OID;
+                    pval = Float4GetDatum(param[i].value.f.f4);
+                    break;
+                }
+                sendType = FLOAT8OID;
+                pval = Float8GetDatum((double)param[i].value.f.f4);
                 break;
             }
             case TYPE_DOUBLE: {
@@ -728,6 +777,15 @@ void dolphin_get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* p
             default:
                 isNull = true;
                 break;
+        }
+
+        /* Keep the binary number before the executor converts this bare parameter to text. */
+        if (direct && paramCtx == valueCtx && OidIsValid(sendType)) {
+            if (wireValues == NULL) {
+                wireValues = InitDolphinNumericParams(*params, psrc);
+            }
+            wireValues[i].type = sendType;
+            wireValues[i].value = pval;
         }
 
         if (!isNull && sendType == INT8OID && ptype == INT4OID) {
@@ -853,6 +911,7 @@ void remove_cached_stmt_data(uint32 *statement_id)
         if (entry != NULL) {
             InputStmtParam *param = entry->value;
             b_stmt_input_delete_item(GetSessionContext()->b_stmtInputTypeHash, entry);
+            bms_free(param->directParams);
             pfree_ext(param->itypes);
             pfree_ext(param);
         }
@@ -875,7 +934,7 @@ void execute_com_stmt_close(StringInfo buf)
     uint32 statement_id;
     char stmt_name[NAMEDATALEN];
     dq_get_int4(buf, &statement_id);
-    int rc = sprintf_s(stmt_name, NAMEDATALEN, "%s%d", DOLPHIN_PROTOCOL_STMT_NAME_PREFIX, statement_id);
+    int rc = sprintf_s(stmt_name, NAMEDATALEN, "%s%u", DOLPHIN_PROTOCOL_STMT_NAME_PREFIX, statement_id);
     securec_check_ss(rc, "\0", "\0");
 
     DropPreparedStatement(stmt_name, false);

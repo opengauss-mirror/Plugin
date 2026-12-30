@@ -562,8 +562,13 @@ static com_stmt_param* make_stmt_parameters_bytype(int param_count, CachedPlanSo
         if (param_isnull(i, req->null_bitmap)) {
             continue;
         }
-        Assert(stmt_param->itypes != NULL);
-        switch (stmt_param->itypes[i] & 0xff) {
+        if (stmt_param == NULL || i >= (int)stmt_param->count) {
+            ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION),
+                errmsg("missing cached type for prepared parameter %d", i + 1)));
+        }
+        parameters[i].directResult = bms_is_member(i, stmt_param->directParams);
+        parameters[i].wireType = stmt_param->itypes[i];
+        switch (parameters[i].wireType & 0xff) {
             case DOLPHIN_TYPE_LONG:
             case DOLPHIN_TYPE_INT24: {
                 parameters[i].type = TYPE_INT4;
@@ -754,7 +759,7 @@ com_stmt_exec_request* read_com_stmt_exec_request(StringInfo buf, PreparedStatem
     if (req->new_params_bind_flag) {
         /* malloc private data using u_sess->cache_mem_cxt */
         MemoryContext oldcontext = MemoryContextSwitchTo(u_sess->cache_mem_cxt);
-        parameter_types = (InputStmtParam *)palloc(sizeof(InputStmtParam));
+        parameter_types = (InputStmtParam *)palloc0(sizeof(InputStmtParam));
         parameter_types->count = param_count;
         parameter_types->itypes = (uint32 *)palloc(sizeof(uint32) * param_count);
         for (int i = 0; i < param_count; i++) {
