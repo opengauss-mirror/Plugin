@@ -537,7 +537,77 @@ explain (costs off) select * from t21, t19 where t21.a <= t19.a;
 explain (costs off) select * from t21, t20 where t21.a <= t20.a;
 
 
+create table t_bigint_varchar_param(id bigint primary key, val int);
+insert into t_bigint_varchar_param values(1, 10), (2, 20), (3, 30);
+set enable_opfusion = off;
+set enable_beta_opfusion = off;
+
+prepare p_bigint_varchar_eq(varchar) as select id from t_bigint_varchar_param where id = $1;
+prepare p_bigint_varchar_eq_reverse(varchar) as select id from t_bigint_varchar_param where $1 = id;
+explain (costs off) execute p_bigint_varchar_eq('2');
+execute p_bigint_varchar_eq('2');
+deallocate p_bigint_varchar_eq;
+explain (costs off) execute p_bigint_varchar_eq_reverse('2');
+execute p_bigint_varchar_eq_reverse('2');
+deallocate p_bigint_varchar_eq_reverse;
+
+prepare p_bigint_varchar_in(varchar, varchar, varchar) as
+select id from t_bigint_varchar_param where id in ($1, $2, $3);
+explain (costs off) execute p_bigint_varchar_in('1', '2', '4');
+execute p_bigint_varchar_in('1', '2', '4');
+deallocate p_bigint_varchar_in;
+
+-- text and bpchar parameters use the same indexable equality path
+prepare p_bigint_text_eq(text) as select id from t_bigint_varchar_param where id = $1;
+explain (costs off) execute p_bigint_text_eq('2');
+execute p_bigint_text_eq('2');
+deallocate p_bigint_text_eq;
+
+prepare p_bigint_bpchar_eq(char) as select id from t_bigint_varchar_param where id = $1;
+explain (costs off) execute p_bigint_bpchar_eq('2');
+execute p_bigint_bpchar_eq('2');
+deallocate p_bigint_bpchar_eq;
+
+-- null, whitespace and bigint input boundaries
+prepare p_bigint_varchar_eq_edge(varchar) as select id from t_bigint_varchar_param where id = $1;
+execute p_bigint_varchar_eq_edge(NULL);
+execute p_bigint_varchar_eq_edge(' 2 ');
+execute p_bigint_varchar_eq_edge('9223372036854775807');
+execute p_bigint_varchar_eq_edge('9223372036854775808');
+execute p_bigint_varchar_eq_edge('2.0');
+execute p_bigint_varchar_eq_edge('1e2');
+execute p_bigint_varchar_eq_edge('2abc');
+execute p_bigint_varchar_eq_edge('');
+deallocate p_bigint_varchar_eq_edge;
+
+-- single and mixed IN lists
+prepare p_bigint_varchar_in_single(varchar) as select id from t_bigint_varchar_param where id in ($1);
+explain (costs off) execute p_bigint_varchar_in_single('2');
+execute p_bigint_varchar_in_single('2');
+deallocate p_bigint_varchar_in_single;
+
+prepare p_bigint_varchar_in_mixed(varchar) as select id from t_bigint_varchar_param where id in ($1, '2');
+execute p_bigint_varchar_in_mixed('1');
+execute p_bigint_varchar_in_mixed(NULL);
+deallocate p_bigint_varchar_in_mixed;
+
+-- NOT IN keeps the existing comparison and null semantics
+prepare p_bigint_varchar_not_in(varchar, varchar) as select id from t_bigint_varchar_param where id not in ($1, $2);
+execute p_bigint_varchar_not_in('1', '4');
+execute p_bigint_varchar_not_in(NULL, '4');
+deallocate p_bigint_varchar_not_in;
+
+-- text parameters in a multi-element IN list remain indexable
+prepare p_bigint_text_in(text, text) as select id from t_bigint_varchar_param where id in ($1, $2);
+explain (costs off) execute p_bigint_text_in('1', '2');
+execute p_bigint_text_in('1', '2');
+deallocate p_bigint_text_in;
+
+drop table t_bigint_varchar_param;
+
 ---------- tail ----------
+reset enable_beta_opfusion;
+reset enable_opfusion;
 reset enable_seqscan;
 drop table t12,t13,t14,t15,t16,t17,t18,t19,t20,t21,t22;
 drop schema compare_operator_plan_schema cascade;

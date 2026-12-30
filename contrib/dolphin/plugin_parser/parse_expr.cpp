@@ -2019,6 +2019,24 @@ static Node* transformAExprOf(ParseState* pstate, A_Expr* a)
     return (Node*)result;
 }
 
+static bool can_coerce_in_params_to_bigint(A_Expr* a, Node* lexpr, List* rnonvars)
+{
+    if (!ENABLE_B_CMPT_MODE || list_length(a->name) != 1 || strcmp(strVal(linitial(a->name)), "=") != 0 ||
+        !IsA(lexpr, Var) || exprType(lexpr) != INT8OID) {
+        return false;
+    }
+
+    ListCell* lc = NULL;
+    foreach (lc, rnonvars) {
+        Node* rexpr = (Node*)lfirst(lc);
+        if (!IsA(rexpr, Param) || !IsCharType(exprType(rexpr))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static Node* transformAExprIn(ParseState* pstate, A_Expr* a)
 {
     Node* result = NULL;
@@ -2076,6 +2094,7 @@ static Node* transformAExprIn(ParseState* pstate, A_Expr* a)
         List* allexprs = NIL;
         Oid scalar_type;
         Oid array_type;
+        bool coerceInParamsToBigint = can_coerce_in_params_to_bigint(a, lexpr, rnonvars);
         const char *context = haveSetType ? "IN" : NULL;
         /*
          * Try to select a common type for the array elements.	Note that
@@ -2085,7 +2104,7 @@ static Node* transformAExprIn(ParseState* pstate, A_Expr* a)
          * Note: use list_concat here not lcons, to avoid damaging rnonvars.
          */
         allexprs = list_concat(list_make1(lexpr), rnonvars);
-        scalar_type = select_common_type(pstate, allexprs, context, NULL);
+        scalar_type = coerceInParamsToBigint ? INT8OID : select_common_type(pstate, allexprs, context, NULL);
 
         /* Do we have an array type to use? */
         if (OidIsValid(scalar_type)) {
@@ -2105,7 +2124,12 @@ static Node* transformAExprIn(ParseState* pstate, A_Expr* a)
             foreach (l, rnonvars) {
                 Node* rexpr = (Node*)lfirst(l);
 
-                rexpr = coerce_to_common_type(pstate, rexpr, scalar_type, "IN");
+                if (coerceInParamsToBigint) {
+                    rexpr = coerce_to_target_type(pstate, rexpr, exprType(rexpr), INT8OID, -1,
+                        COERCION_EXPLICIT, COERCE_EXPLICIT_CAST, a->location);
+                } else {
+                    rexpr = coerce_to_common_type(pstate, rexpr, scalar_type, "IN");
+                }
                 aexprs = lappend(aexprs, rexpr);
             }
             newa = makeNode(ArrayExpr);

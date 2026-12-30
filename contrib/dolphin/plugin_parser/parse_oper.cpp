@@ -1147,6 +1147,31 @@ bool can_be_cast_as_implict(Oid sourceTypeId, Oid targetTypeId)
     return result;
 }
 
+/* Keep bigint predicates indexable when clients bind ID values as string parameters. */
+static bool coerce_string_param_to_bigint(ParseState* pstate, List* opname, Node** ltree, Node** rtree,
+    Oid* ltypeId, Oid* rtypeId, int location)
+{
+    if (!ENABLE_B_CMPT_MODE || list_length(opname) != 1 || strcmp(strVal(linitial(opname)), "=") != 0) {
+        return false;
+    }
+
+    if (IsA(*ltree, Var) && IsA(*rtree, Param) && *ltypeId == INT8OID && IsCharType(*rtypeId)) {
+        *rtree = coerce_to_target_type(pstate, *rtree, *rtypeId, INT8OID, -1,
+            COERCION_EXPLICIT, COERCE_EXPLICIT_CAST, location);
+        *rtypeId = INT8OID;
+        return true;
+    }
+
+    if (IsA(*rtree, Var) && IsA(*ltree, Param) && *rtypeId == INT8OID && IsCharType(*ltypeId)) {
+        *ltree = coerce_to_target_type(pstate, *ltree, *ltypeId, INT8OID, -1,
+            COERCION_EXPLICIT, COERCE_EXPLICIT_CAST, location);
+        *ltypeId = INT8OID;
+        return true;
+    }
+
+    return false;
+}
+
 /*
  * coerce_param_to_column_type
  *
@@ -1303,7 +1328,8 @@ Expr* make_op(ParseState* pstate, List* opname, Node* ltree, Node* rtree, Node* 
             }
         }
 
-        if (coerce_param_to_column_type(pstate, ltree, rtree, &ltypeId, &rtypeId)) {
+        if (coerce_string_param_to_bigint(pstate, opname, &ltree, &rtree, &ltypeId, &rtypeId, location) ||
+            coerce_param_to_column_type(pstate, ltree, rtree, &ltypeId, &rtypeId)) {
             tup = oper(pstate, opname, ltypeId, rtypeId, false, location, inNumeric);
             newLeftTree = CreateCastForType(pstate, ltypeId, ltree, tup, location, true);
             newRightTree = CreateCastForType(pstate, rtypeId, rtree, tup, location, false);
